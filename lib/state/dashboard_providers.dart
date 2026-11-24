@@ -7,92 +7,22 @@ import '../data/providers.dart';
 import '../domain/forecast.dart';
 import '../domain/insight.dart';
 
-// ---------------------------------------------------------------------------
-// Stream dasar
-// ---------------------------------------------------------------------------
-
-/// Semua akun milik user login.
-final StreamProvider<List<Account>> accountsProvider =
-    StreamProvider<List<Account>>((Ref ref) {
-  final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) return const Stream.empty();
-  return ref.watch(financeRepositoryProvider).watchAccounts(userId);
-});
-
-/// Semua akun beserta saldo terkini milik user login.
-final StreamProvider<List<AccountWithBalance>> accountsWithBalanceProvider =
-    StreamProvider<List<AccountWithBalance>>((Ref ref) {
-  final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) return const Stream.empty();
-  return ref.watch(financeRepositoryProvider).watchAccountsWithBalance(userId);
-});
-
-/// Saldo total semua akun.
-final StreamProvider<int> totalBalanceProvider = StreamProvider<int>((Ref ref) {
-  final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) return Stream<int>.value(0);
-  return ref.watch(financeRepositoryProvider).watchTotalBalance(userId);
-});
-
-/// Transaksi bulan berjalan.
-final StreamProvider<List<Transaction>> monthTransactionsProvider =
-    StreamProvider<List<Transaction>>((Ref ref) {
-  final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) return const Stream.empty();
-  final DateTime now = DateTime.now();
-  return ref.watch(financeRepositoryProvider).watchTransactions(
-        userId,
-        from: Month.firstDay(now),
-        to: Month.lastDay(now).add(const Duration(days: 1)),
-      );
-});
-
-/// Transaksi terbaru (limit 8) untuk dashboard.
-final StreamProvider<List<Transaction>> recentTransactionsProvider =
-    StreamProvider<List<Transaction>>((Ref ref) {
-  final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) return const Stream.empty();
-  return ref
-      .watch(financeRepositoryProvider)
-      .watchTransactions(userId, limit: 8);
-});
-
-/// Budget bulan berjalan.
-final StreamProvider<List<Budget>> monthBudgetsProvider =
-    StreamProvider<List<Budget>>((Ref ref) {
-  final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) return const Stream.empty();
-  return ref
-      .watch(budgetRepositoryProvider)
-      .watchBudgets(userId, Month.key(DateTime.now()));
-});
-
-/// Savings goal.
-final StreamProvider<List<SavingsGoal>> goalsProvider =
-    StreamProvider<List<SavingsGoal>>((Ref ref) {
-  final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) return const Stream.empty();
-  return ref.watch(financeRepositoryProvider).watchGoals(userId);
-});
-
-// ---------------------------------------------------------------------------
-// Turunan untuk dashboard
-// ---------------------------------------------------------------------------
-
 class BudgetProgress {
   const BudgetProgress({
     required this.category,
     required this.budget,
     required this.actual,
+    required this.percent,
+    required this.remaining,
+    required this.isOver,
   });
 
   final Category category;
   final int budget;
   final int actual;
-
-  double get percent => budget == 0 ? 0 : (actual / budget) * 100;
-  int get remaining => budget - actual;
-  bool get isOver => actual > budget;
+  final double percent;
+  final int remaining;
+  final bool isOver;
 }
 
 class DashboardData {
@@ -110,7 +40,9 @@ class DashboardData {
     required this.todayExpense,
     required this.user,
     required this.accountCount,
-    this.accounts = const <AccountWithBalance>[],
+    required this.accounts,
+    required this.lowBalanceAccounts,
+    required this.savings,
   });
 
   final int balance;
@@ -125,154 +57,234 @@ class DashboardData {
   final double budgetUsagePercent;
   final int todayExpense;
   final User user;
-
-  /// Jumlah dompet/akun milik user — untuk empty state dashboard.
   final int accountCount;
-
-  /// Semua akun milik user beserta saldonya.
   final List<AccountWithBalance> accounts;
-
-  /// Daftar akun yang saldonya habis (Rp0) atau minus.
-  List<AccountWithBalance> get lowBalanceAccounts =>
-      accounts.where((AccountWithBalance a) => a.isLowOrDepleted).toList();
-
-  int get savings => income - expense;
+  final List<AccountWithBalance> lowBalanceAccounts;
+  final int savings;
 }
 
-/// Orkestrasi seluruh data dashboard (PRD §12).
-final FutureProvider<DashboardData?> dashboardProvider =
-    FutureProvider<DashboardData?>((Ref ref) async {
+final StreamProvider<DashboardData?> dashboardProvider =
+    StreamProvider<DashboardData?>((Ref ref) {
   final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) return null;
+  if (userId == null) return Stream<DashboardData?>.value(null);
+  final AppDatabase db = ref.watch(appDatabaseProvider);
 
-  // Bergantung pada stream agar ikut ter-refresh saat data berubah.
-  ref.watch(monthTransactionsProvider);
-  ref.watch(accountsProvider);
-  ref.watch(monthBudgetsProvider);
-  ref.watch(categoriesProvider);
-  ref.watch(recentTransactionsProvider);
+  return db.watch(() {
+    final User? user =
+        db.users.where((User u) => u.id == userId).firstOrNull;
+    if (user == null) return null;
 
-  final FinanceRepository repo = ref.watch(financeRepositoryProvider);
-  final User user =
-      await ref.watch(profileRepositoryProvider).userById(userId);
+    final DateTime now = DateTime.now();
+    final DateTime from = Month.firstDay(now);
+    final DateTime to = DateTime(now.year, now.month + 1, 1);
+    final DateTime prevFrom = DateTime(now.year, now.month - 1, 1);
+    final DateTime prevTo = from;
 
-  final DateTime now = DateTime.now();
-  final DateTime from = Month.firstDay(now);
-  final DateTime to = Month.lastDay(now).add(const Duration(days: 1));
-  final DateTime prevFrom = DateTime(now.year, now.month - 1, 1);
-  final DateTime prevTo = DateTime(now.year, now.month, 1);
+    final List<Category> userCategories =
+        db.categories.where((Category c) => c.userId == userId).toList();
+    final Map<int, Category> catById = <int, Category>{
+      for (final Category c in userCategories) c.id: c,
+    };
+    final Map<int, String> catNames = <int, String>{
+      for (final Category c in userCategories) c.id: c.name,
+    };
 
-  final int balance = await repo.totalBalance(userId);
-  final List<Account> accountList = await repo.accounts(userId);
-  final List<AccountWithBalance> accountsWithBal =
-      await repo.accountsWithBalance(userId);
-  final ({int income, int expense}) month =
-      await repo.totalsInRange(userId, from, to);
-  final ({int income, int expense}) prev =
-      await repo.totalsInRange(userId, prevFrom, prevTo);
+    final List<Transaction> userTx = db.transactions
+        .where((Transaction t) => t.userId == userId)
+        .toList()
+      ..sort((a, b) {
+        final int dt = b.transactionDate.compareTo(a.transactionDate);
+        return dt != 0 ? dt : b.id.compareTo(a.id);
+      });
 
-  final List<({Category category, int amount})> byCategory =
-      await repo.expenseByCategory(userId, from, to);
-  final List<({DateTime day, int income, int expense})> flow =
-      await repo.dailyFlow(userId, to.subtract(const Duration(days: 30)), to);
+    int monthIncome = 0;
+    int monthExpense = 0;
+    int prevExpense = 0;
+    int todayExpense = 0;
 
-  final List<Category> allCategories =
-      ref.watch(categoriesProvider).valueOrNull ?? const <Category>[];
-  final Map<int, Category> categoryById = <int, Category>{
-    for (final Category c in allCategories) c.id: c,
-  };
-  final Map<int, int> actualByCategory = <int, int>{
-    for (final ({Category category, int amount}) e in byCategory)
-      e.category.id: e.amount,
-  };
+    final Map<int, int> actualByCat = <int, int>{};
+    final Map<int, int> prevByCat = <int, int>{};
 
-  final List<Budget> budgetRows = await ref
-      .watch(budgetRepositoryProvider)
-      .budgets(userId, Month.key(now));
+    int weekdayExpense = 0;
+    int weekendExpense = 0;
+    final Set<String> seenWd = <String>{};
+    final Set<String> seenWe = <String>{};
+    final String todayKey = '${now.year}-${now.month}-${now.day}';
 
-  final List<BudgetProgress> progress = <BudgetProgress>[];
-  int totalBudget = 0;
-  int totalUsed = 0;
-  for (final Budget b in budgetRows) {
-    final Category? cat = categoryById[b.categoryId];
-    if (cat == null) continue;
-    final int actual = actualByCategory[b.categoryId] ?? 0;
-    progress.add(
-        BudgetProgress(category: cat, budget: b.amount, actual: actual));
-    totalBudget += b.amount;
-    totalUsed += actual > b.amount ? b.amount : actual;
-  }
-  final double usage =
-      totalBudget == 0 ? 0 : (totalUsed / totalBudget) * 100;
+    for (final Transaction t in userTx) {
+      final DateTime d = t.transactionDate;
+      if (!d.isBefore(from) && d.isBefore(to)) {
+        if (t.type == TxType.income.value) {
+          monthIncome += t.amount;
+        } else {
+          monthExpense += t.amount;
+          actualByCat[t.categoryId] =
+              (actualByCat[t.categoryId] ?? 0) + t.amount;
+          final String dKey = '${d.year}-${d.month}-${d.day}';
+          if (dKey == todayKey) {
+            todayExpense += t.amount;
+          }
+          if (d.weekday == DateTime.saturday || d.weekday == DateTime.sunday) {
+            weekendExpense += t.amount;
+            seenWe.add(dKey);
+          } else {
+            weekdayExpense += t.amount;
+            seenWd.add(dKey);
+          }
+        }
+      } else if (!d.isBefore(prevFrom) && d.isBefore(prevTo)) {
+        if (t.type == TxType.expense.value) {
+          prevExpense += t.amount;
+          prevByCat[t.categoryId] = (prevByCat[t.categoryId] ?? 0) + t.amount;
+        }
+      }
+    }
 
-  final ForecastResult forecast = ForecastCalculator.calculate(
-    balance: balance,
-    now: now,
-    monthExpense: month.expense,
-    monthIncome: month.income,
-    budgetUsage: usage,
-  );
+    final List<({Category category, int amount})> byCategory =
+        <({Category category, int amount})>[
+      for (final MapEntry<int, int> entry in actualByCat.entries)
+        if (catById.containsKey(entry.key))
+          (category: catById[entry.key]!, amount: entry.value),
+    ]..sort((a, b) => b.amount.compareTo(a.amount));
 
-  final int todayExpense = await repo.expenseOnDay(userId, now);
-  final WeekSplit week = await repo.weekSplit(userId, from, to);
-  final List<({Category category, int amount})> prevByCategory =
-      await repo.expenseByCategory(userId, prevFrom, prevTo);
+    final DateTime flowStart = DateTime(now.year, now.month, now.day - 30);
+    final Map<String, ({DateTime day, int income, int expense})> flowMap =
+        <String, ({DateTime day, int income, int expense})>{};
+    for (int i = 0; i <= 30; i++) {
+      final DateTime day =
+          DateTime(flowStart.year, flowStart.month, flowStart.day + i);
+      flowMap['${day.year}-${day.month}-${day.day}'] =
+          (day: day, income: 0, expense: 0);
+    }
+    for (final Transaction t in userTx) {
+      final DateTime d = t.transactionDate;
+      final String k = '${d.year}-${d.month}-${d.day}';
+      final ({DateTime day, int income, int expense})? cur = flowMap[k];
+      if (cur != null) {
+        flowMap[k] = t.type == TxType.income.value
+            ? (day: cur.day, income: cur.income + t.amount, expense: cur.expense)
+            : (
+                day: cur.day,
+                income: cur.income,
+                expense: cur.expense + t.amount,
+              );
+      }
+    }
+    final List<({DateTime day, int income, int expense})> dailyFlow =
+        flowMap.values.toList()..sort((a, b) => a.day.compareTo(b.day));
 
-  final List<Insight> insights = InsightEngine.generate(
-    InsightInput(
-      monthExpense: month.expense,
-      prevMonthExpense: prev.expense,
-      byCategoryNow: <int, int>{
-        for (final MapEntry<int, int> e in actualByCategory.entries) e.key: e.value,
-      },
-      byCategoryPrev: <int, int>{
-        for (final ({Category category, int amount}) e in prevByCategory)
-          e.category.id: e.amount,
-      },
-      budgetOver: <({int categoryId, String name, int budget, int actual})>[
-        for (final BudgetProgress p in progress
-            .where((BudgetProgress p) => p.isOver && p.budget > 0))
-          (
-            categoryId: p.category.id,
-            name: p.category.name,
-            budget: p.budget,
-            actual: p.actual,
-          ),
-      ],
-      weekdayExpense: week.weekdayExpense,
-      weekendExpense: week.weekendExpense,
-      weekdayCount: week.weekdayCount,
-      weekendCount: week.weekendCount,
+    final int mk = Month.key(now);
+    final List<Budget> monthBudgets = db.budgets
+        .where((Budget b) => b.userId == userId && b.monthKey == mk)
+        .toList();
+
+    final List<BudgetProgress> progress = <BudgetProgress>[];
+    int totalBudget = 0;
+    int totalUsed = 0;
+    for (final Budget b in monthBudgets) {
+      final Category? cat = catById[b.categoryId];
+      if (cat == null) continue;
+      final int actual = actualByCat[b.categoryId] ?? 0;
+      progress.add(
+        BudgetProgress(
+          category: cat,
+          budget: b.amount,
+          actual: actual,
+          percent: b.amount == 0 ? 0 : (actual / b.amount) * 100,
+          remaining: b.amount - actual,
+          isOver: actual > b.amount,
+        ),
+      );
+      totalBudget += b.amount;
+      totalUsed += actual > b.amount ? b.amount : actual;
+    }
+    final double budgetUsagePercent =
+        totalBudget == 0 ? 0 : (totalUsed / totalBudget) * 100;
+
+    final List<Account> userAccounts = db.accounts
+        .where((Account a) => a.userId == userId)
+        .toList()
+      ..sort((a, b) => a.id.compareTo(b.id));
+    final List<AccountWithBalance> accountsWithBal = <AccountWithBalance>[];
+    int totalBalance = 0;
+    for (final Account acc in userAccounts) {
+      int net = 0;
+      for (final Transaction t in userTx) {
+        if (t.accountId == acc.id) {
+          net += t.type == TxType.income.value ? t.amount : -t.amount;
+        }
+      }
+      final int bal = acc.openingBalance + net;
+      totalBalance += bal;
+      accountsWithBal.add(AccountWithBalance(account: acc, balance: bal));
+    }
+
+    final ForecastResult forecast = ForecastCalculator.calculate(
+      balance: totalBalance,
+      now: now,
+      monthExpense: monthExpense,
+      monthIncome: monthIncome,
+      budgetUsage: budgetUsagePercent,
+    );
+
+    final List<AccountWithBalance> lowAccounts =
+        accountsWithBal.where((AccountWithBalance a) => a.isLowOrDepleted).toList();
+
+    final List<Insight> insights = InsightEngine.generate(
+      InsightInput(
+        monthExpense: monthExpense,
+        prevMonthExpense: prevExpense,
+        byCategoryNow: actualByCat,
+        byCategoryPrev: prevByCat,
+        budgetOver: progress
+            .where((BudgetProgress p) => p.isOver && p.budget > 0)
+            .map(
+              (BudgetProgress p) => (
+                categoryId: p.category.id,
+                name: p.category.name,
+                budget: p.budget,
+                actual: p.actual,
+              ),
+            )
+            .toList(),
+        weekdayExpense: weekdayExpense,
+        weekendExpense: weekendExpense,
+        weekdayCount: seenWd.length,
+        weekendCount: seenWe.length,
+        todayExpense: todayExpense,
+        dailyLimit: forecast.dailyLimit,
+        dailyLimitExceeded:
+            forecast.dailyLimit > 0 && todayExpense > forecast.dailyLimit,
+        lowAccounts: lowAccounts
+            .map(
+              (AccountWithBalance a) => (
+                name: a.account.name,
+                balance: a.balance,
+                isNegative: a.isNegative,
+              ),
+            )
+            .toList(),
+      ),
+      catNames,
+    );
+
+    return DashboardData(
+      balance: totalBalance,
+      income: monthIncome,
+      expense: monthExpense,
+      forecast: forecast,
+      byCategory: byCategory,
+      budgets: progress,
+      insights: insights,
+      dailyFlow: dailyFlow,
+      recent: userTx.take(8).toList(),
+      budgetUsagePercent: budgetUsagePercent,
       todayExpense: todayExpense,
-      dailyLimit: forecast.dailyLimit,
-      dailyLimitExceeded:
-          forecast.dailyLimit > 0 && todayExpense > forecast.dailyLimit,
-      lowAccounts: <({String name, int balance, bool isNegative})>[
-        for (final AccountWithBalance a
-            in accountsWithBal.where((AccountWithBalance a) => a.isLowOrDepleted))
-          (name: a.account.name, balance: a.balance, isNegative: a.isNegative),
-      ],
-    ),
-    categoryNames: <int, String>{
-      for (final Category c in allCategories) c.id: c.name,
-    },
-  );
-
-  return DashboardData(
-    balance: balance,
-    income: month.income,
-    expense: month.expense,
-    forecast: forecast,
-    byCategory: byCategory,
-    budgets: progress,
-    insights: insights,
-    dailyFlow: flow,
-    recent: ref.watch(recentTransactionsProvider).valueOrNull ??
-        const <Transaction>[],
-    budgetUsagePercent: usage,
-    todayExpense: todayExpense,
-    user: user,
-    accountCount: accountList.length,
-    accounts: accountsWithBal,
-  );
+      user: user,
+      accountCount: userAccounts.length,
+      accounts: accountsWithBal,
+      lowBalanceAccounts: lowAccounts,
+      savings: monthIncome - monthExpense,
+    );
+  });
 });

@@ -10,9 +10,7 @@ import '../../core/widgets/transaction_tiles.dart';
 import '../../data/app_database.dart';
 import '../../data/finance_repository.dart';
 import '../../data/providers.dart';
-import '../../state/dashboard_providers.dart';
 
-/// Kelola sumber uang (PRD §20).
 class AccountsScreen extends ConsumerWidget {
   const AccountsScreen({super.key});
 
@@ -59,8 +57,7 @@ class AccountsScreen extends ConsumerWidget {
                     children: [
                       const Text('Total saldo semua akun',
                           style: TextStyle(
-                              fontSize: 12.5,
-                              color: AppColors.textSecondary)),
+                              fontSize: 12.5, color: AppColors.textSecondary)),
                       const SizedBox(height: 4),
                       Text(
                         Format.rupiah(balance.valueOrNull ?? 0),
@@ -81,12 +78,13 @@ class AccountsScreen extends ConsumerWidget {
             const SizedBox(height: 14),
           ],
           if (accounts.isEmpty)
-            const EmptyState(
+            EmptyState(
               title: 'Belum ada akun',
               message:
                   'Tambahkan sumber uangmu seperti tunai, rekening bank, '
                   'atau e-wallet.',
               actionLabel: 'Tambah akun',
+              onAction: () => showAccountSheet(context),
               icon: Icons.account_balance_wallet_outlined,
             )
           else
@@ -129,8 +127,7 @@ class _AccountsWarningHeader extends StatelessWidget {
     final bool hasNegative =
         lowAccounts.any((AccountWithBalance a) => a.isNegative);
     final Color color = hasNegative ? AppColors.risk : AppColors.warning;
-    final Color soft =
-        hasNegative ? AppColors.riskSoft : AppColors.warningSoft;
+    final Color soft = hasNegative ? AppColors.riskSoft : AppColors.warningSoft;
 
     return AppCard(
       color: soft,
@@ -264,9 +261,8 @@ class _AccountCard extends ConsumerWidget {
                             : AppColors.warningSoft,
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
-                          color:
-                              (isNegative ? AppColors.risk : AppColors.warning)
-                                  .withValues(alpha: 0.35),
+                          color: (isNegative ? AppColors.risk : AppColors.warning)
+                              .withValues(alpha: 0.35),
                         ),
                       ),
                       child: Row(
@@ -277,9 +273,8 @@ class _AccountCard extends ConsumerWidget {
                                 ? Icons.error_outline_rounded
                                 : Icons.warning_amber_rounded,
                             size: 11,
-                            color: isNegative
-                                ? AppColors.risk
-                                : AppColors.warning,
+                            color:
+                                isNegative ? AppColors.risk : AppColors.warning,
                           ),
                           const SizedBox(width: 3),
                           Text(
@@ -312,8 +307,8 @@ Future<void> showAccountSheet(BuildContext context, {Account? edit}) {
     isScrollControlled: true,
     useSafeArea: true,
     builder: (BuildContext context) => Padding(
-      padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).viewInsets.bottom),
+      padding:
+          EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: _AccountSheet(edit: edit),
     ),
   );

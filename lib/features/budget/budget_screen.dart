@@ -42,7 +42,6 @@ class BudgetScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 12),
 
-            // ------------------------------------------------ Rekomendasi
             if (d != null && d.budgets.isEmpty)
               AppCard(
                 color: AppColors.primarySoft,
@@ -80,8 +79,8 @@ class BudgetScreen extends ConsumerWidget {
                       FilledButton.tonal(
                         onPressed: () => showBudgetSheet(
                           context,
-                          prefill: BudgetRepository.recommend(
-                              user.monthlyIncome),
+                          prefill:
+                              BudgetRepository.recommend(user.monthlyIncome),
                         ),
                         child: const Text('Gunakan rekomendasi ini'),
                       ),
@@ -91,7 +90,6 @@ class BudgetScreen extends ConsumerWidget {
               ),
 
             if (d != null && d.budgets.isNotEmpty) ...[
-              // ------------------------------------------------- Status
               AppCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -100,8 +98,7 @@ class BudgetScreen extends ConsumerWidget {
                       children: [
                         Expanded(
                           child: Text('Pemakaian budget bulan ini',
-                              style:
-                                  Theme.of(context).textTheme.titleMedium),
+                              style: Theme.of(context).textTheme.titleMedium),
                         ),
                         StatusBadge(
                           label:
@@ -140,8 +137,6 @@ class BudgetScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 14),
-
-              // ------------------------------------------- Batas harian
               AppCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -183,23 +178,22 @@ class BudgetScreen extends ConsumerWidget {
                   ],
                 ),
               ),
-            ] else if (d != null)
-              const EmptyState(
+            ] else if (d != null) ...[
+              const SizedBox(height: 12),
+              EmptyState(
                 title: 'Belum ada budget',
                 message:
                     'Tentukan berapa yang boleh dipakai tiap kategori bulan ini '
                     'supaya pengeluaranmu lebih terkendali.',
                 actionLabel: 'Buat budget',
+                onAction: () => showBudgetSheet(context),
                 icon: Icons.pie_chart_outline,
               ),
+            ],
 
-            // ------------------------------------------------ Savings goal
             SectionHeader(
               title: 'Target tabungan',
-              actionLabel:
-                  (goals.valueOrNull ?? const <SavingsGoal>[]).isEmpty
-                      ? 'Tambah'
-                      : 'Tambah',
+              actionLabel: 'Tambah',
               onAction: () => showGoalSheet(context),
             ),
             if ((goals.valueOrNull ?? const <SavingsGoal>[]).isEmpty)
@@ -239,7 +233,7 @@ class BudgetScreen extends ConsumerWidget {
 
 final StreamProvider<User> _userProvider = StreamProvider<User>((Ref ref) {
   final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) return const Stream.empty();
+  if (userId == null) return const Stream<User>.empty();
   return ref.watch(profileRepositoryProvider).watchUser(userId);
 });
 
@@ -302,10 +296,6 @@ class _GoalCard extends StatelessWidget {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Sheet budget
-// ---------------------------------------------------------------------------
-
 Future<void> showBudgetSheet(
   BuildContext context, {
   List<({String label, double ratio, int amount})>? prefill,
@@ -332,9 +322,10 @@ class _BudgetSheet extends ConsumerStatefulWidget {
 }
 
 class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
-  final Map<int, TextEditingController> _controllers = <int,
-      TextEditingController>{};
+  final Map<int, TextEditingController> _controllers =
+      <int, TextEditingController>{};
   bool _busy = false;
+  bool _prefillApplied = false;
 
   @override
   void dispose() {
@@ -344,23 +335,58 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
     super.dispose();
   }
 
+  void _applyPrefillIfNeeded(List<Category> shown) {
+    if (_prefillApplied || widget.prefill == null) return;
+    _prefillApplied = true;
+    const Map<String, String> preferredNames = <String, String>{
+      'Food': 'Makan',
+      'Transportation': 'Bus',
+      'Education': 'Buku',
+      'Bills': 'Internet',
+      'Lifestyle': 'Entertainment',
+      'Housing': 'Kos',
+      'Others': 'Other',
+    };
+    const Map<String, int> preferredColorIndex = <String, int>{
+      'Food': 0,
+      'Transportation': 1,
+      'Education': 2,
+      'Bills': 3,
+      'Lifestyle': 4,
+      'Housing': 5,
+      'Others': 6,
+    };
+
+    for (final item in widget.prefill!) {
+      final String? name = preferredNames[item.label];
+      final int? colorIdx = preferredColorIndex[item.label];
+      Category? target =
+          shown.where((Category c) => c.name == name).firstOrNull;
+      if (target == null && colorIdx != null) {
+        target = shown.where((Category c) => c.colorIndex == colorIdx).firstOrNull;
+      }
+      if (target != null) {
+        _controllers.putIfAbsent(
+          target.id,
+          () => TextEditingController(),
+        ).text = Format.number(item.amount);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final List<Category> categories = ref.watch(expenseCategoriesProvider);
-    final List<Budget> existing = ref.watch(monthBudgetsProvider).valueOrNull ??
-        const <Budget>[];
+    final List<Category> shown = ref.watch(expenseCategoriesProvider);
+    final List<Budget> existing =
+        ref.watch(monthBudgetsProvider).valueOrNull ?? const <Budget>[];
     final Map<int, Budget> byCategory = <int, Budget>{
       for (final Budget b in existing) b.categoryId: b,
     };
-
-    final List<Category> shown = categories.where((Category c) {
-      // tampilkan semua kategori expense, plus yang sudah punya budget
-      return true;
-    }).toList();
+    _applyPrefillIfNeeded(shown);
 
     return ConstrainedBox(
-      constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.9),
+      constraints:
+          BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.9),
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
         child: Column(
@@ -398,8 +424,7 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
                     Expanded(
                       child: Text(c.name,
                           style: const TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w600)),
+                              fontSize: 14.5, fontWeight: FontWeight.w600)),
                     ),
                     SizedBox(
                       width: 140,
@@ -424,8 +449,7 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
                           isDense: true,
                           prefixText: 'Rp ',
                           prefixStyle: TextStyle(
-                              fontSize: 13,
-                              color: AppColors.textTertiary),
+                              fontSize: 13, color: AppColors.textTertiary),
                         ),
                       ),
                     ),
@@ -496,10 +520,6 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
     if (mounted) Navigator.of(context).pop();
   }
 }
-
-// ---------------------------------------------------------------------------
-// Sheet savings goal
-// ---------------------------------------------------------------------------
 
 const List<String> kGoalTypes = <String>[
   'HP',
@@ -699,8 +719,8 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
               onPressed: () async {
                 final DateTime? picked = await showDatePicker(
                   context: context,
-                  initialDate:
-                      _targetDate ?? DateTime.now().add(const Duration(days: 180)),
+                  initialDate: _targetDate ??
+                      DateTime.now().add(const Duration(days: 180)),
                   firstDate: DateTime.now(),
                   lastDate: DateTime(2040),
                   locale: const Locale('id'),
@@ -711,8 +731,7 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
               label: Text(_targetDate == null
                   ? 'Pilih target tanggal (opsional)'
                   : 'Tenggat: ${Format.date(_targetDate!)}'),
-              style:
-                  OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
             ),
             const SizedBox(height: 22),
             FilledButton(

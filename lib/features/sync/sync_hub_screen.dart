@@ -12,7 +12,6 @@ import '../../services/sync/notification_parser.dart';
 import '../../state/dashboard_providers.dart';
 import '../../state/sync_providers.dart';
 
-/// Halaman pusat sinkronisasi e-wallet, bank, dan impor mutasi.
 class SyncHubScreen extends ConsumerStatefulWidget {
   const SyncHubScreen({super.key});
 
@@ -24,7 +23,6 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
 
-  // Simulator Notifikasi
   final TextEditingController _simTitleController = TextEditingController(
     text: 'DANA',
   );
@@ -32,8 +30,8 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen>
     text: 'Kamu telah membayar Rp25.000 ke Kopi Kenangan',
   );
 
-  // Impor Mutasi
-  final TextEditingController _statementTextController = TextEditingController();
+  final TextEditingController _statementTextController =
+      TextEditingController();
   List<ParsedStatementItem> _parsedStatementItems = <ParsedStatementItem>[];
   int? _selectedImportAccountId;
 
@@ -67,7 +65,9 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen>
           unselectedLabelColor: AppColors.textSecondary,
           indicatorColor: AppColors.primary,
           tabs: const <Widget>[
-            Tab(icon: Icon(Icons.notifications_active_outlined), text: 'Notifikasi Otomatis'),
+            Tab(
+                icon: Icon(Icons.notifications_active_outlined),
+                text: 'Notifikasi Otomatis'),
             Tab(icon: Icon(Icons.upload_file_outlined), text: 'Impor Mutasi'),
           ],
         ),
@@ -75,10 +75,7 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen>
       body: TabBarView(
         controller: _tabController,
         children: [
-          // Tab 1: Notifikasi Otomatis
           _buildNotificationTab(settings, pendingList),
-
-          // Tab 2: Impor Mutasi
           _buildStatementTab(),
         ],
       ),
@@ -92,9 +89,9 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen>
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 40),
       children: [
-        // Kartu Utama Status
         AppCard(
-          color: settings.enabled ? AppColors.primarySoft : AppColors.surfaceMuted,
+          color:
+              settings.enabled ? AppColors.primarySoft : AppColors.surfaceMuted,
           borderColor: settings.enabled
               ? AppColors.primary.withValues(alpha: 0.3)
               : AppColors.border,
@@ -128,7 +125,9 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen>
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          settings.enabled ? 'Aktif memindai notifikasi' : 'Nonaktif',
+                          settings.enabled
+                              ? 'Aktif memindai notifikasi'
+                              : 'Nonaktif',
                           style: TextStyle(
                             fontSize: 12.5,
                             color: settings.enabled
@@ -163,7 +162,6 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen>
 
         const SizedBox(height: 16),
 
-        // Opsi Auto-Save
         AppCard(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: SwitchListTile.adaptive(
@@ -183,7 +181,6 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen>
           ),
         ),
 
-        // Daftar Draft Transaksi Terdeteksi (Pending)
         if (pendingList.isNotEmpty) ...[
           const SizedBox(height: 20),
           Row(
@@ -211,7 +208,6 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen>
 
         const SizedBox(height: 20),
 
-        // Simulator & Uji Coba
         SectionHeader(
           title: 'Uji Coba Deteksi Notifikasi',
           actionLabel: 'Reset',
@@ -227,7 +223,8 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen>
             children: [
               const Text(
                 'Coba salah satu contoh notifikasi di bawah ini untuk melihat cara kerja deteksi otomatis:',
-                style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                style:
+                    TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
               ),
               const SizedBox(height: 12),
               Wrap(
@@ -296,7 +293,6 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen>
 
         const SizedBox(height: 18),
 
-        // Panduan Izin Android
         AppCard(
           color: AppColors.surface,
           child: Column(
@@ -316,9 +312,11 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen>
                 'Untuk mendeteksi notifikasi secara real-time dari aplikasi m-banking dan e-wallet di HP Android Anda:\n'
                 '1. Buka Pengaturan HP (Settings) → Aplikasi.\n'
                 '2. Cari menu Akses Khusus (Special app access) → Akses Notifikasi (Notification access).\n'
-                '3. Aktifkan izin untuk MahasiswaKu.',
+                '3. Aktifkan izin untuk Budgetin Aja.',
                 style: TextStyle(
-                    fontSize: 12.5, height: 1.45, color: AppColors.textSecondary),
+                    fontSize: 12.5,
+                    height: 1.45,
+                    color: AppColors.textSecondary),
               ),
             ],
           ),
@@ -387,7 +385,8 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen>
               const SizedBox(height: 6),
               const Text(
                 'Tempelkan teks mutasi dari e-statement, m-banking, atau CSV riwayat transaksi untuk diimpor sekaligus.',
-                style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                style:
+                    TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
               ),
               const SizedBox(height: 12),
               Wrap(
@@ -398,6 +397,7 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen>
                     icon: const Icon(Icons.data_object_rounded, size: 16),
                     label: const Text('Muat Contoh Mutasi'),
                     style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 40),
                       visualDensity: VisualDensity.compact,
                     ),
                   ),
@@ -451,7 +451,6 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen>
           ),
           const SizedBox(height: 10),
 
-          // Pilihan Akun Tujuan
           AppCard(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(
@@ -611,10 +610,12 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen>
           }
         }
       }
-      catId ??= categories.firstWhere(
-        (c) => c.type == (item.type == TxType.income ? 'INCOME' : 'EXPENSE'),
-        orElse: () => categories.first,
-      ).id;
+      catId ??= categories
+          .firstWhere(
+            (c) => c.type == (item.type == TxType.income ? 'INCOME' : 'EXPENSE'),
+            orElse: () => categories.first,
+          )
+          .id;
 
       await repo.addTransaction(
         userId: userId,
@@ -656,7 +657,8 @@ class _SampleChip extends StatelessWidget {
     return ActionChip(
       onPressed: onTap,
       label: Text(label, style: const TextStyle(fontSize: 12)),
-      avatar: const Icon(Icons.flash_on_rounded, size: 14, color: AppColors.primary),
+      avatar:
+          const Icon(Icons.flash_on_rounded, size: 14, color: AppColors.primary),
     );
   }
 }
@@ -673,12 +675,10 @@ class _PendingTransactionCard extends ConsumerWidget {
     final List<Category> categories =
         ref.watch(categoriesProvider).valueOrNull ?? const <Category>[];
 
-    final Account? acc = accounts
-        .where((a) => a.id == item.suggestedAccountId)
-        .firstOrNull;
-    final Category? cat = categories
-        .where((c) => c.id == item.suggestedCategoryId)
-        .firstOrNull;
+    final Account? acc =
+        accounts.where((a) => a.id == item.suggestedAccountId).firstOrNull;
+    final Category? cat =
+        categories.where((c) => c.id == item.suggestedCategoryId).firstOrNull;
 
     return AppCard(
       color: AppColors.surface,
@@ -689,7 +689,8 @@ class _PendingTransactionCard extends ConsumerWidget {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: AppColors.primarySoft,
                   borderRadius: BorderRadius.circular(6),
@@ -732,7 +733,7 @@ class _PendingTransactionCard extends ConsumerWidget {
           const SizedBox(height: 6),
           Row(
             children: [
-              Icon(Icons.account_balance_wallet_outlined,
+              const Icon(Icons.account_balance_wallet_outlined,
                   size: 13, color: AppColors.textTertiary),
               const SizedBox(width: 4),
               Text(
@@ -741,7 +742,7 @@ class _PendingTransactionCard extends ConsumerWidget {
                     fontSize: 12, color: AppColors.textSecondary),
               ),
               const SizedBox(width: 12),
-              Icon(Icons.category_outlined,
+              const Icon(Icons.category_outlined,
                   size: 13, color: AppColors.textTertiary),
               const SizedBox(width: 4),
               Text(
@@ -786,6 +787,7 @@ class _PendingTransactionCard extends ConsumerWidget {
                 icon: const Icon(Icons.check_rounded, size: 16),
                 label: const Text('Simpan Transaksi'),
                 style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 38),
                   visualDensity: VisualDensity.compact,
                 ),
               ),
@@ -796,4 +798,3 @@ class _PendingTransactionCard extends ConsumerWidget {
     );
   }
 }
-

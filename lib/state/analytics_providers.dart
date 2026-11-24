@@ -2,9 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/utils/format.dart';
 import '../data/app_database.dart';
-import '../data/finance_repository.dart';
 import '../data/providers.dart';
-import '../state/dashboard_providers.dart';
+import 'dashboard_providers.dart';
 
 class CategorySlice {
   const CategorySlice({
@@ -28,9 +27,20 @@ class BudgetPerfRow {
   final Category category;
   final int budget;
   final int actual;
+}
 
-  double get percent => budget == 0 ? 0 : (actual / budget) * 100;
-  bool get isOver => actual > budget;
+class WeekSplit {
+  const WeekSplit({
+    required this.weekdayExpense,
+    required this.weekendExpense,
+    required this.weekdayCount,
+    required this.weekendCount,
+  });
+
+  final int weekdayExpense;
+  final int weekendExpense;
+  final int weekdayCount;
+  final int weekendCount;
 }
 
 class AnalyticsData {
@@ -46,6 +56,11 @@ class AnalyticsData {
     required this.topRise,
     required this.dailyFlow,
     required this.week,
+    required this.diffVsPrev,
+    required this.diffPercent,
+    required this.comparisonSummary,
+    required this.trendSummary,
+    required this.weekdayWeekendSummary,
   });
 
   final int income;
@@ -59,158 +74,204 @@ class AnalyticsData {
   final ({String name, int diff})? topRise;
   final List<({DateTime day, int income, int expense})> dailyFlow;
   final WeekSplit week;
-
-  int get diffVsPrev => expense - prevExpense;
-
-  double get diffPercent => prevExpense == 0
-      ? 0
-      : ((expense - prevExpense) / prevExpense) * 100;
-
-  String get comparisonSummary {
-    if (prevExpense == 0) return 'Belum ada pembanding bulan lalu.';
-    final int diff = diffVsPrev;
-    final String direction = diff >= 0 ? 'naik' : 'turun';
-    String s =
-        'Pengeluaran bulan ini $direction ${Format.rupiah(diff.abs())} '
-        '(${Format.percent(diffPercent.abs(), decimalDigits: 1)}) '
-        'dibanding bulan lalu.';
-    final ({String name, int diff})? rise = topRise;
-    if (rise != null && rise.diff > 0) {
-      s += ' Kenaikan terbesar dari ${rise.name} '
-          '(+${Format.rupiah(rise.diff)}).';
-    }
-    return s;
-  }
-
-  String get trendSummary {
-    if (trend.length < 2) return 'Belum cukup data untuk tren.';
-    final List<int> values = trend.map((e) => e.expense).toList();
-    bool rising = true;
-    bool falling = true;
-    for (int i = 1; i < values.length; i++) {
-      if (values[i] < values[i - 1]) rising = false;
-      if (values[i] > values[i - 1]) falling = false;
-    }
-    if (rising) {
-      return 'Pengeluaran kamu meningkat dalam ${values.length} bulan terakhir.';
-    }
-    if (falling) {
-      return 'Pengeluaran kamu menurun dalam ${values.length} bulan terakhir.';
-    }
-    return 'Pengeluaran kamu naik-turun, tidak dalam satu arah.';
-  }
-
-  String get weekdayWeekendSummary {
-    if (week.weekdayCount == 0 || week.weekendCount == 0) {
-      return 'Belum cukup data hari kerja vs akhir pekan.';
-    }
-    final double wd = week.weekdayExpense / week.weekdayCount;
-    final double we = week.weekendExpense / week.weekendCount;
-    if (we > wd * 1.2) {
-      return 'Kamu menghabiskan lebih banyak di akhir pekan '
-          '(${Format.rupiah(we)}/hari) dibanding hari biasa '
-          '(${Format.rupiah(wd)}/hari).';
-    }
-    if (wd > we * 1.2) {
-      return 'Pengeluaran hari biasamu lebih tinggi '
-          '(${Format.rupiah(wd)}/hari) dibanding akhir pekan '
-          '(${Format.rupiah(we)}/hari).';
-    }
-    return 'Pengeluaran hari kerja dan akhir pekan relatif seimbang.';
-  }
+  final int diffVsPrev;
+  final double diffPercent;
+  final String comparisonSummary;
+  final String trendSummary;
+  final String weekdayWeekendSummary;
 }
 
-/// Data analytics bulan berjalan (PRD §18).
-final FutureProvider<AnalyticsData?> analyticsProvider =
-    FutureProvider<AnalyticsData?>((Ref ref) async {
+final StreamProvider<AnalyticsData?> analyticsProvider =
+    StreamProvider<AnalyticsData?>((Ref ref) {
   final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) return null;
+  final DashboardData? dash = ref.watch(dashboardProvider).valueOrNull;
+  if (userId == null || dash == null) {
+    return Stream<AnalyticsData?>.value(null);
+  }
+  final AppDatabase db = ref.watch(appDatabaseProvider);
 
-  ref.watch(monthTransactionsProvider);
-  ref.watch(monthBudgetsProvider);
-  ref.watch(categoriesProvider);
-  ref.watch(accountsProvider);
+  return db.watch(() {
+    final DateTime now = DateTime.now();
+    final DateTime from = Month.firstDay(now);
+    final DateTime to = DateTime(now.year, now.month + 1, 1);
+    final DateTime prevFrom = DateTime(now.year, now.month - 1, 1);
+    final DateTime prevTo = from;
 
-  final FinanceRepository repo = ref.watch(financeRepositoryProvider);
-  final DateTime now = DateTime.now();
-  final DateTime from = Month.firstDay(now);
-  final DateTime to = Month.lastDay(now).add(const Duration(days: 1));
-  final DateTime prevFrom = DateTime(now.year, now.month - 1, 1);
-  final DateTime prevTo = DateTime(now.year, now.month, 1);
+    int prevExpense = 0;
+    final Map<int, int> prevByCat = <int, int>{};
+    int weekdayExpense = 0;
+    int weekendExpense = 0;
+    final Set<String> seenWd = <String>{};
+    final Set<String> seenWe = <String>{};
 
-  final ({int income, int expense}) month =
-      await repo.totalsInRange(userId, from, to);
-  final ({int income, int expense}) prev =
-      await repo.totalsInRange(userId, prevFrom, prevTo);
-
-  final List<({Category category, int amount})> byCat =
-      await repo.expenseByCategory(userId, from, to);
-  final List<({Category category, int amount})> prevByCat =
-      await repo.expenseByCategory(userId, prevFrom, prevTo);
-
-  final int total = month.expense;
-  final List<CategorySlice> slices = <CategorySlice>[
-    for (final ({Category category, int amount}) e in byCat)
-      CategorySlice(
-        category: e.category,
-        amount: e.amount,
-        share: total == 0 ? 0 : (e.amount / total) * 100,
-      ),
-  ];
-
-  // Kenaikan terbesar per kategori.
-  final Map<int, int> prevMap = <int, int>{
-    for (final ({Category category, int amount}) e in prevByCat)
-      e.category.id: e.amount,
-  };
-  ({String name, int diff})? topRise;
-  for (final ({Category category, int amount}) e in byCat) {
-    final int diff = e.amount - (prevMap[e.category.id] ?? 0);
-    if (diff > 0 && (topRise == null || diff > topRise.diff)) {
-      topRise = (name: e.category.name, diff: diff);
+    final Map<String, ({DateTime day, int income, int expense})> monthFlowMap =
+        <String, ({DateTime day, int income, int expense})>{};
+    for (int i = 1; i <= now.day; i++) {
+      final DateTime d = DateTime(now.year, now.month, i);
+      monthFlowMap['${d.year}-${d.month}-${d.day}'] =
+          (day: d, income: 0, expense: 0);
     }
-  }
 
-  final List<({DateTime month, int expense})> trend =
-      await repo.monthlyExpense(userId, 6);
+    final Map<String, ({DateTime month, int expense})> trendMap =
+        <String, ({DateTime month, int expense})>{};
+    for (int i = 0; i < 6; i++) {
+      final DateTime m = DateTime(now.year, now.month - (5 - i), 1);
+      trendMap['${m.year}-${m.month}'] = (month: m, expense: 0);
+    }
 
-  final List<Budget> budgetRows = await ref
-      .watch(budgetRepositoryProvider)
-      .budgets(userId, Month.key(now));
-  final Map<int, int> actualMap = <int, int>{
-    for (final ({Category category, int amount}) e in byCat)
-      e.category.id: e.amount,
-  };
-  final Map<int, Category> catById = <int, Category>{
-    for (final Category c
-        in ref.watch(categoriesProvider).valueOrNull ?? const <Category>[])
-      c.id: c,
-  };
+    for (final Transaction t in db.transactions) {
+      if (t.userId != userId) continue;
+      final DateTime d = t.transactionDate;
+      if (!d.isBefore(prevFrom) &&
+          d.isBefore(prevTo) &&
+          t.type == TxType.expense.value) {
+        prevExpense += t.amount;
+        prevByCat[t.categoryId] = (prevByCat[t.categoryId] ?? 0) + t.amount;
+      }
+      if (!d.isBefore(from) && d.isBefore(to)) {
+        final String key = '${d.year}-${d.month}-${d.day}';
+        final ({DateTime day, int income, int expense})? cur = monthFlowMap[key];
+        if (cur != null) {
+          monthFlowMap[key] = t.type == TxType.income.value
+              ? (
+                  day: cur.day,
+                  income: cur.income + t.amount,
+                  expense: cur.expense,
+                )
+              : (
+                  day: cur.day,
+                  income: cur.income,
+                  expense: cur.expense + t.amount,
+                );
+        }
+        if (t.type == TxType.expense.value) {
+          if (d.weekday == DateTime.saturday || d.weekday == DateTime.sunday) {
+            weekendExpense += t.amount;
+            seenWe.add(key);
+          } else {
+            weekdayExpense += t.amount;
+            seenWd.add(key);
+          }
+        }
+      }
+      if (t.type == TxType.expense.value) {
+        final String mKey = '${d.year}-${d.month}';
+        final ({DateTime month, int expense})? tb = trendMap[mKey];
+        if (tb != null) {
+          trendMap[mKey] = (month: tb.month, expense: tb.expense + t.amount);
+        }
+      }
+    }
 
-  final List<BudgetPerfRow> perf = <BudgetPerfRow>[];
-  int totalBudget = 0;
-  int totalUsed = 0;
-  for (final Budget b in budgetRows) {
-    final Category? cat = catById[b.categoryId];
-    if (cat == null) continue;
-    final int actual = actualMap[b.categoryId] ?? 0;
-    perf.add(BudgetPerfRow(
-        category: cat, budget: b.amount, actual: actual));
-    totalBudget += b.amount;
-    totalUsed += actual > b.amount ? b.amount : actual;
-  }
+    final int total = dash.expense;
+    final List<CategorySlice> categorySlices = dash.byCategory
+        .map(
+          (({Category category, int amount}) e) => CategorySlice(
+            category: e.category,
+            amount: e.amount,
+            share: total == 0 ? 0 : (e.amount / total) * 100,
+          ),
+        )
+        .toList();
 
-  return AnalyticsData(
-    income: month.income,
-    expense: month.expense,
-    savings: month.income - month.expense,
-    prevExpense: prev.expense,
-    categorySlices: slices,
-    trend: trend,
-    budgetRows: perf,
-    budgetUsage: totalBudget == 0 ? 0 : (totalUsed / totalBudget) * 100,
-    topRise: topRise,
-    dailyFlow: await repo.dailyFlow(userId, from, to),
-    week: await repo.weekSplit(userId, from, to),
-  );
+    ({String name, int diff})? topRise;
+    for (final ({Category category, int amount}) e in dash.byCategory) {
+      final int diff = e.amount - (prevByCat[e.category.id] ?? 0);
+      if (diff > 0 && (topRise == null || diff > topRise.diff)) {
+        topRise = (name: e.category.name, diff: diff);
+      }
+    }
+
+    final List<({DateTime month, int expense})> trend = trendMap.values.toList()
+      ..sort((a, b) => a.month.compareTo(b.month));
+    final int diffVsPrev = dash.expense - prevExpense;
+    final double diffPercent =
+        prevExpense == 0 ? 0 : ((dash.expense - prevExpense) / prevExpense) * 100;
+
+    String comparisonSummary = 'Belum ada pembanding bulan lalu.';
+    if (prevExpense > 0) {
+      final String direction = diffVsPrev >= 0 ? 'naik' : 'turun';
+      comparisonSummary =
+          'Pengeluaran bulan ini $direction ${Format.rupiah(diffVsPrev.abs())} '
+          '(${Format.percent(diffPercent.abs(), decimalDigits: 1)}) dibanding bulan lalu.';
+      if (topRise != null && topRise.diff > 0) {
+        comparisonSummary +=
+            ' Kenaikan terbesar dari ${topRise.name} (+${Format.rupiah(topRise.diff)}).';
+      }
+    }
+
+    String trendSummary = 'Pengeluaran kamu naik-turun, tidak dalam satu arah.';
+    if (trend.length < 2) {
+      trendSummary = 'Belum cukup data untuk tren.';
+    } else {
+      final List<int> values = trend.map((e) => e.expense).toList();
+      bool rising = true;
+      bool falling = true;
+      for (int i = 1; i < values.length; i++) {
+        if (values[i] < values[i - 1]) rising = false;
+        if (values[i] > values[i - 1]) falling = false;
+      }
+      if (rising) {
+        trendSummary =
+            'Pengeluaran kamu meningkat dalam ${values.length} bulan terakhir.';
+      } else if (falling) {
+        trendSummary =
+            'Pengeluaran kamu menurun dalam ${values.length} bulan terakhir.';
+      }
+    }
+
+    final WeekSplit week = WeekSplit(
+      weekdayExpense: weekdayExpense,
+      weekendExpense: weekendExpense,
+      weekdayCount: seenWd.length,
+      weekendCount: seenWe.length,
+    );
+
+    String weekdayWeekendSummary =
+        'Belum cukup data hari kerja vs akhir pekan.';
+    if (week.weekdayCount > 0 && week.weekendCount > 0) {
+      final double wd = week.weekdayExpense / week.weekdayCount;
+      final double we = week.weekendExpense / week.weekendCount;
+      if (we > wd * 1.2) {
+        weekdayWeekendSummary =
+            'Kamu menghabiskan lebih banyak di akhir pekan (${Format.rupiah(we)}/hari) '
+            'dibanding hari biasa (${Format.rupiah(wd)}/hari).';
+      } else if (wd > we * 1.2) {
+        weekdayWeekendSummary =
+            'Pengeluaran hari biasamu lebih tinggi (${Format.rupiah(wd)}/hari) '
+            'dibanding akhir pekan (${Format.rupiah(we)}/hari).';
+      } else {
+        weekdayWeekendSummary =
+            'Pengeluaran hari kerja dan akhir pekan relatif seimbang.';
+      }
+    }
+
+    return AnalyticsData(
+      income: dash.income,
+      expense: dash.expense,
+      savings: dash.savings,
+      prevExpense: prevExpense,
+      categorySlices: categorySlices,
+      trend: trend,
+      budgetRows: dash.budgets
+          .map(
+            (BudgetProgress b) => BudgetPerfRow(
+              category: b.category,
+              budget: b.budget,
+              actual: b.actual,
+            ),
+          )
+          .toList(),
+      budgetUsage: dash.budgetUsagePercent,
+      topRise: topRise,
+      dailyFlow: monthFlowMap.values.toList()
+        ..sort((a, b) => a.day.compareTo(b.day)),
+      week: week,
+      diffVsPrev: diffVsPrev,
+      diffPercent: diffPercent,
+      comparisonSummary: comparisonSummary,
+      trendSummary: trendSummary,
+      weekdayWeekendSummary: weekdayWeekendSummary,
+    );
+  });
 });

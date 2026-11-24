@@ -1,75 +1,128 @@
-import 'package:intl/intl.dart';
+class Format {
+  Format._();
 
-/// Format angka & tanggal konsisten (PRD §47 — format Rupiah konsisten).
-abstract final class Format {
-  static final NumberFormat _id = NumberFormat.decimalPattern('id_ID');
-  static final DateFormat _dayMonth = DateFormat('d MMM', 'id_ID');
-  static final DateFormat _fullDate = DateFormat('d MMMM yyyy', 'id_ID');
-  static final DateFormat _monthYear = DateFormat('MMMM yyyy', 'id_ID');
-  static final DateFormat _weekday = DateFormat('EEEE', 'id_ID');
+  static const List<String> _monthsFull = <String>[
+    'Januari',
+    'Februari',
+    'Maret',
+    'April',
+    'Mei',
+    'Juni',
+    'Juli',
+    'Agustus',
+    'September',
+    'Oktober',
+    'November',
+    'Desember',
+  ];
 
-  /// `2.500.000` (tanpa simbol, untuk di dalam widget yang sudah punya `Rp`).
-  static String number(num value) => _id.format(value.round());
+  static const List<String> _monthsShort = <String>[
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
+  ];
 
-  /// `Rp2.500.000`, negatif: `-Rp25.000`
+  static const List<String> _weekdays = <String>[
+    'Senin',
+    'Selasa',
+    'Rabu',
+    'Kamis',
+    'Jumat',
+    'Sabtu',
+    'Minggu',
+  ];
+
+  static String number(num value) {
+    final int rounded = value.round();
+    final bool neg = rounded < 0;
+    final String digits = rounded.abs().toString();
+    final StringBuffer sb = StringBuffer();
+    for (int i = 0; i < digits.length; i++) {
+      final int rev = digits.length - i;
+      if (i > 0 && rev % 3 == 0) {
+        sb.write('.');
+      }
+      sb.write(digits[i]);
+    }
+    return neg ? '-$sb' : sb.toString();
+  }
+
   static String rupiah(num value) {
-    final String formatted = number(value.abs());
-    return value < 0 ? '-Rp$formatted' : 'Rp$formatted';
+    final int rounded = value.round();
+    if (rounded < 0) {
+      return '-Rp${number(rounded.abs())}';
+    }
+    return 'Rp${number(rounded)}';
   }
 
-  /// `+Rp500.000` / `-Rp25.000`
-  static String signedRupiah(num value, {required bool isIncome}) =>
-      '${isIncome ? '+' : '-'}Rp${number(value.abs())}';
-
-  /// `61.600` — tanpa prefix, untuk label sumbu chart.
   static String compact(num value) {
-    if (value.abs() >= 1000000) {
-      final double v = value / 1000000;
-      return '${_id.format(double.parse(v.toStringAsFixed(1)))} jt';
+    final double absVal = value.abs().toDouble();
+    final String prefix = value < 0 ? '-' : '';
+    if (absVal >= 1000000000) {
+      return '$prefix${_trimZero(absVal / 1000000000)}M';
     }
-    if (value.abs() >= 1000) {
-      final double v = value / 1000;
-      return '${_id.format(double.parse(v.toStringAsFixed(1)))} rb';
+    if (absVal >= 1000000) {
+      return '$prefix${_trimZero(absVal / 1000000)}jt';
     }
-    return number(value);
+    if (absVal >= 1000) {
+      return '$prefix${_trimZero(absVal / 1000)}rb';
+    }
+    return '${value.round()}';
   }
 
-  static String percent(num value, {int decimalDigits = 0}) =>
-      '${value.toStringAsFixed(decimalDigits)}%';
+  static String _trimZero(double v) {
+    final String s = v.toStringAsFixed(1);
+    return s.endsWith('.0') ? s.substring(0, s.length - 2) : s.replaceAll('.', ',');
+  }
 
-  static String date(DateTime d) => _fullDate.format(d);
-  static String shortDate(DateTime d) => _dayMonth.format(d);
-  static String monthYear(DateTime d) => _monthYear.format(d);
-  static String weekday(DateTime d) => _weekday.format(d);
+  static String percent(num value, {int decimalDigits = 0}) {
+    final String raw = value.toStringAsFixed(decimalDigits).replaceAll('.', ',');
+    return '$raw%';
+  }
 
-  static final DateFormat _time = DateFormat('HH:mm', 'id_ID');
+  static String monthYear(DateTime d) {
+    return '${_monthsFull[d.month - 1]} ${d.year}';
+  }
 
-  static String time(DateTime date) => _time.format(date);
+  static String date(DateTime d) {
+    return '${d.day} ${_monthsShort[d.month - 1]} ${d.year}';
+  }
+
+  static String shortDate(DateTime d) {
+    return '${d.day} ${_monthsShort[d.month - 1]}';
+  }
+
+  static String dayHeading(DateTime d) {
+    final DateTime now = DateTime.now();
+    final DateTime today = DateTime(now.year, now.month, now.day);
+    final DateTime target = DateTime(d.year, d.month, d.day);
+    final int diff = today.difference(target).inDays;
+    if (diff == 0) return 'Hari ini';
+    if (diff == 1) return 'Kemarin';
+    final String wd = _weekdays[d.weekday - 1];
+    return '$wd, ${date(d)}';
+  }
+
+  static String time(DateTime d) {
+    final String hh = d.hour.toString().padLeft(2, '0');
+    final String mm = d.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
+  }
 }
 
-/// Util tanggal bulanan.
-abstract final class Month {
+class Month {
+  Month._();
+
   static DateTime firstDay(DateTime d) => DateTime(d.year, d.month, 1);
-  static DateTime lastDay(DateTime d) => DateTime(d.year, d.month + 1, 0);
 
-  static bool isSame(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month;
-
-  static int dayOfMonth(DateTime d) => d.day;
-
-  static int daysInMonth(DateTime d) => lastDay(d).day;
-
-  /// Sisa hari sampai akhir bulan, hari ini dihitung termasuk.
-  static int remainingDays(DateTime d) => daysInMonth(d) - d.day + 1;
-
-  static int elapsedDays(DateTime d) => d.day;
-
-  /// `202610` — kunci penyimpanan budget per bulan.
   static int key(DateTime d) => d.year * 100 + d.month;
-
-  static String label(int yearMonth) {
-    final int year = yearMonth ~/ 100;
-    final int month = yearMonth % 100;
-    return Format.monthYear(DateTime(year, month));
-  }
 }

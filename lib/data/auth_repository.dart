@@ -1,48 +1,49 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
-import 'package:drift/drift.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_database.dart';
 import 'default_categories.dart';
 
-const String kSessionUserKey = 'session.user_id';
-
-/// Autentikasi lokal (PRD §10) — data disimpan di perangkat.
 class AuthRepository {
   AuthRepository(this._db);
 
   final AppDatabase _db;
+  static const String _sessionKey = 'mahasiswaku_session_user_id';
 
-  /// ID user login terakhir, `null` jika belum pernah login.
+  String _hash(String password) =>
+      sha256.convert(utf8.encode(password)).toString();
+
   Future<int?> restoreSession() async {
-    final SharedPreferences prefs = await SharedPreferences.getInstance();
-    final int? id = prefs.getInt(kSessionUserKey);
-    if (id == null) return null;
-    final bool exists =
-        await (_db.users.select()..where((u) => u.id.equals(id))).getSingleOrNull() !=
-            null;
-    if (!exists) {
-      await prefs.remove(kSessionUserKey);
+    await _db.ensureInitialized();
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final int? id = prefs.getInt(_sessionKey);
+      if (id == null) return null;
+      final bool exists = _db.users.any((User u) => u.id == id);
+      return exists ? id : null;
+    } catch (_) {
       return null;
     }
-    return id;
   }
 
-  Future<void> persistSession(int userId) async {
-    final SharedPreferences prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(kSessionUserKey, userId);
+  Future<void> _saveSession(int userId) async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_sessionKey, userId);
+    } catch (_) {
+      // ignore
+    }
   }
 
   Future<void> clearSession() async {
-    final SharedPreferences prefs = await SharedPreferences.getInstance();
-    await prefs.remove(kSessionUserKey);
-  }
-
-  String hashPassword(String password, {String? salt}) {
-    final String s = salt ?? 'mahasiswaku';
-    return sha256.convert(utf8.encode('$s::$password')).toString();
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_sessionKey);
+    } catch (_) {
+      // ignore
+    }
   }
 
   Future<User> register({
@@ -50,101 +51,89 @@ class AuthRepository {
     required String email,
     required String password,
   }) async {
-    final String normalized = email.trim().toLowerCase();
-    final User? existing = await (_db.users.select()
-          ..where((u) => u.email.equals(normalized)))
-        .getSingleOrNull();
-    if (existing != null) {
-      throw const AuthException('Email sudah terdaftar. Gunakan email lain.');
+    await _db.ensureInitialized();
+    final String normalizedEmail = email.trim().toLowerCase();
+    final bool duplicate = _db.users
+        .any((User u) => u.email.toLowerCase() == normalizedEmail);
+    if (duplicate) {
+      throw 'Email sudah terdaftar. Silakan masuk.';
     }
 
-    return _db.transaction(() async {
-      final int id = await _db.into(_db.users).insert(
-            UsersCompanion.insert(
-              name: name.trim(),
-              email: normalized,
-              passwordHash: hashPassword(password),
-            ),
-          );
-      await _seedForUser(id);
-      await persistSession(id);
-      return (_db.users.select()..where((u) => u.id.equals(id))).getSingle();
-    });
-  }
+    final DateTime now = DateTime.now();
+    final User user = User(
+      id: _db.nextId('users'),
+      name: name.trim(),
+      email: normalizedEmail,
+      passwordHash: _hash(password),
+      onboarded: false,
+      createdAt: now,
+    );
+    _db.users.add(user);
 
-  Future<User> login({required String email, required String password}) async {
-    final String normalized = email.trim().toLowerCase();
-    final User? user = await (_db.users.select()
-          ..where((u) => u.email.equals(normalized)))
-        .getSingleOrNull();
-    if (user == null) {
-      throw const AuthException('Email belum terdaftar.');
+    // Create default Tunai account
+    _db.accounts.add(
+      Account(
+        id: _db.nextId('accounts'),
+        userId: user.id,
+        name: 'Tunai',
+        type: AccountType.cash.value,
+        openingBalance: 0,
+        createdAt: now,
+      ),
+    );
+
+    // Seed default categories for user
+    for (final DefaultCategorySpec spec in kDefaultCategories) {
+      _db.categories.add(
+        Category(
+          id: _db.nextId('categories'),
+          userId: user.id,
+          name: spec.name,
+          type: spec.type.value,
+          icon: spec.icon,
+          colorIndex: spec.colorIndex,
+        ),
+      );
     }
-    if (user.passwordHash != hashPassword(password)) {
-      throw const AuthException('Password salah. Coba lagi.');
-    }
-    await persistSession(user.id);
+
+    await _db.persist();
+    await _saveSession(user.id);
     return user;
   }
 
-  /// Ganti password via verifikasi password lama (pengganti forgot-password
-  /// untuk penyimpanan lokal).
+  Future<User> login({
+    required String email,
+    required String password,
+  }) async {
+    await _db.ensureInitialized();
+    final String normalizedEmail = email.trim().toLowerCase();
+    final String hash = _hash(password);
+    final User? user = _db.users
+        .where((User u) => u.email.toLowerCase() == normalizedEmail)
+        .firstOrNull;
+    if (user == null || user.passwordHash != hash) {
+      throw 'Email atau password salah.';
+    }
+    await _saveSession(user.id);
+    return user;
+  }
+
   Future<void> changePassword({
     required int userId,
     required String oldPassword,
     required String newPassword,
   }) async {
-    final User user =
-        await (_db.users.select()..where((u) => u.id.equals(userId))).getSingle();
-    if (user.passwordHash != hashPassword(oldPassword)) {
-      throw const AuthException('Password lama tidak sesuai.');
+    await _db.ensureInitialized();
+    if (newPassword.length < 6) {
+      throw 'Password baru minimal 6 karakter.';
     }
-    await (_db.users.update()
-          ..where((u) => u.id.equals(userId)))
-        .write(UsersCompanion(passwordHash: Value(hashPassword(newPassword))));
-  }
-
-  Future<void> markOnboarded(int userId) => (_db.users.update()
-        ..where((u) => u.id.equals(userId)))
-      .write(const UsersCompanion(onboarded: Value(true)));
-
-  Future<void> updateName(int userId, String name) => (_db.users.update()
-        ..where((u) => u.id.equals(userId)))
-      .write(UsersCompanion(name: Value(name.trim())));
-
-  Future<void> deleteAccount(int userId) async {
-    await (_db.users.delete()..where((u) => u.id.equals(userId))).go();
-  }
-
-  /// Kategori default + akun "Tunai" untuk user baru (PRD §22, §45).
-  Future<void> _seedForUser(int userId) async {
-    for (final DefaultCategory c in kAllDefaultCategories) {
-      await _db.into(_db.categories).insert(
-            CategoriesCompanion.insert(
-              userId: userId,
-              name: c.name,
-              type: c.type.value,
-              icon: Value(c.icon),
-              colorIndex: Value(c.colorIndex),
-              isDefault: const Value(true),
-            ),
-          );
+    final int idx = _db.users.indexWhere((User u) => u.id == userId);
+    if (idx == -1) throw 'Akun tidak ditemukan.';
+    final User current = _db.users[idx];
+    if (current.passwordHash != _hash(oldPassword)) {
+      throw 'Password lama tidak sesuai.';
     }
-    await _db.into(_db.accounts).insert(
-          AccountsCompanion.insert(
-            userId: userId,
-            name: 'Tunai',
-            type: const Value('CASH'),
-            openingBalance: const Value(0),
-          ),
-        );
+    _db.users[idx] = current.copyWith(passwordHash: _hash(newPassword));
+    await _db.persist();
   }
-}
-
-class AuthException implements Exception {
-  const AuthException(this.message);
-  final String message;
-
-  @override
-  String toString() => message;
 }

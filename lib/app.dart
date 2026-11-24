@@ -6,17 +6,18 @@ import 'package:go_router/go_router.dart';
 import 'core/theme/app_colors.dart';
 import 'data/providers.dart';
 import 'features/accounts/accounts_screen.dart';
+import 'features/admin/admin_screen.dart';
 import 'features/analytics/analytics_screen.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/budget/budget_screen.dart';
 import 'features/dashboard/dashboard_screen.dart';
 import 'features/onboarding/onboarding_screen.dart';
 import 'features/profile/profile_screen.dart';
+import 'features/subscription/subscription_screen.dart';
 import 'features/sync/sync_hub_screen.dart';
 import 'features/transactions/transactions_screen.dart';
 import 'state/notification_providers.dart';
 
-/// Kunci navigator global untuk navigasi dari luar router (mis. bottom sheet).
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
 
 final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
@@ -44,6 +45,18 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
         parentNavigatorKey: rootNavigatorKey,
         builder: (BuildContext context, GoRouterState state) =>
             const SyncHubScreen(),
+      ),
+      GoRoute(
+        path: '/subscription',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (BuildContext context, GoRouterState state) =>
+            const SubscriptionScreen(),
+      ),
+      GoRoute(
+        path: '/admin',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (BuildContext context, GoRouterState state) =>
+            const AdminScreen(),
       ),
       StatefulShellRoute.indexedStack(
         builder: (BuildContext context, GoRouterState state,
@@ -122,7 +135,6 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
   return router;
 });
 
-/// Splash singkat: tentukan tujuan awal (login / onboarding / home).
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
 
@@ -141,10 +153,19 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     if (!mounted) return;
     final int? userId = ref.read(currentUserProvider);
     if (userId == null) {
-      // Penyimpanan lokal: sesi terakhir dipulihkan dari preference.
-      final int? restored = await ref
-          .read(authRepositoryProvider)
-          .restoreSession();
+      int? restored =
+          await ref.read(authRepositoryProvider).restoreSession();
+      if (restored == null && Uri.base.queryParameters['autostart'] == '1') {
+        try {
+          final user = await ref.read(authRepositoryProvider).login(
+                email: 'demo@kampus.ac.id',
+                password: 'demo123',
+              );
+          restored = user.id;
+        } catch (_) {
+          // fall back to auth screen
+        }
+      }
       if (!mounted) return;
       if (restored != null) {
         ref.read(currentUserProvider.notifier).setId(restored);
@@ -173,7 +194,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
             _LogoMark(),
             SizedBox(height: 18),
             Text(
-              'MahasiswaKu',
+              'Budgetin Aja',
               style: TextStyle(
                 fontSize: 24,
                 fontWeight: FontWeight.w800,
@@ -209,11 +230,6 @@ class _LogoMark extends StatelessWidget {
   }
 }
 
-/// Shell dengan bottom navigation 5 tab (PRD §37).
-///
-/// Menggunakan [AnimatedSwitcher] dengan fade + slide halus saat berpindah tab.
-/// [StatefulNavigationShell] sudah mengelola state tiap branch secara internal
-/// via IndexedStack, jadi kita hanya perlu animasi transisi visual di luar.
 class AppShell extends StatelessWidget {
   const AppShell({super.key, required this.shell});
 
@@ -227,7 +243,6 @@ class AppShell extends StatelessWidget {
         switchInCurve: Curves.easeOutCubic,
         switchOutCurve: Curves.easeInCubic,
         transitionBuilder: (Widget child, Animation<double> animation) {
-          // Fade + slide-up halus untuk konten yang masuk.
           final Animation<Offset> slideIn = Tween<Offset>(
             begin: const Offset(0.0, 0.03),
             end: Offset.zero,

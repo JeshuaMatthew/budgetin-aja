@@ -1,34 +1,34 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-const String kHideBalanceKey = 'balance.hidden';
-
-class BalanceVisibilityNotifier extends Notifier<bool> {
-  bool _touched = false;
-
-  @override
-  bool build() {
-    _restore();
-    return false;
+class HideBalanceNotifier extends StateNotifier<bool> {
+  HideBalanceNotifier() : super(false) {
+    _load();
   }
 
-  Future<void> _restore() async {
-    final SharedPreferences prefs = await SharedPreferences.getInstance();
-    final bool hidden = prefs.getBool(kHideBalanceKey) ?? false;
-    if (!_touched) {
-      state = hidden;
+  static const String _key = 'mahasiswaku_balance_hidden';
+
+  Future<void> _load() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      state = prefs.getBool(_key) ?? false;
+    } catch (_) {
+      // ignore
     }
   }
 
   Future<void> toggle() async {
-    _touched = true;
     state = !state;
-    final SharedPreferences prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(kHideBalanceKey, state);
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_key, state);
+    } catch (_) {
+      // ignore
+    }
   }
 }
 
-final NotifierProvider<BalanceVisibilityNotifier, bool>
-    balanceVisibilityProvider =
-    NotifierProvider<BalanceVisibilityNotifier, bool>(
-        BalanceVisibilityNotifier.new);
+final StateNotifierProvider<HideBalanceNotifier, bool> hideBalanceProvider =
+    StateNotifierProvider<HideBalanceNotifier, bool>(
+  (Ref ref) => HideBalanceNotifier(),
+);

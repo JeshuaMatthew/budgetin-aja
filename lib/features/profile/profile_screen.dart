@@ -9,6 +9,7 @@ import '../../core/widgets/common.dart';
 import '../../core/widgets/transaction_tiles.dart';
 import '../../data/app_database.dart';
 import '../../data/providers.dart';
+import '../../data/subscription_repository.dart';
 import '../../domain/forecast.dart';
 import '../../state/dashboard_providers.dart';
 import '../../state/notification_providers.dart';
@@ -18,7 +19,7 @@ final StreamProvider<User> profileUserProvider = StreamProvider<User>((
   Ref ref,
 ) {
   final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) return const Stream.empty();
+  if (userId == null) return const Stream<User>.empty();
   return ref.watch(profileRepositoryProvider).watchUser(userId);
 });
 
@@ -96,7 +97,7 @@ class ProfileScreen extends ConsumerWidget {
                     ),
             ),
 
-            if (user != null && user.monthlyIncome > 0) ...[
+            if (user != null) ...[
               const SizedBox(height: 12),
               AppCard(
                 child: Row(
@@ -123,16 +124,15 @@ class ProfileScreen extends ConsumerWidget {
                     ),
                     TextButton(
                       onPressed: () => _editIncome(context, ref, user),
-                      child: const Text('Ubah'),
+                      child: Text(user.monthlyIncome > 0 ? 'Ubah' : 'Atur'),
                     ),
                   ],
                 ),
               ),
             ],
 
-            // -------------------------------------------------- Ringkasan
             if (dash.valueOrNull != null) ...[
-              SectionHeader(title: 'Ringkasan keuangan'),
+              const SectionHeader(title: 'Ringkasan keuangan'),
               AppCard(
                 child: Column(
                   children: [
@@ -161,9 +161,9 @@ class ProfileScreen extends ConsumerWidget {
                         dash.valueOrNull!.forecast.status == HealthStatus.risk
                             ? Icons.error_outline
                             : dash.valueOrNull!.forecast.status ==
-                                  HealthStatus.attention
-                            ? Icons.info_outline
-                            : Icons.check_circle_outline,
+                                    HealthStatus.attention
+                                ? Icons.info_outline
+                                : Icons.check_circle_outline,
                         size: 16,
                         color: switch (dash.valueOrNull!.forecast.status) {
                           HealthStatus.safe => AppColors.safe,
@@ -177,8 +177,7 @@ class ProfileScreen extends ConsumerWidget {
               ),
             ],
 
-            // --------------------------------------------------- Menu
-            SectionHeader(title: 'Kelola'),
+            const SectionHeader(title: 'Kelola'),
             AppCard(
               padding: EdgeInsets.zero,
               child: Column(
@@ -222,11 +221,27 @@ class ProfileScreen extends ConsumerWidget {
                     subtitle: 'Deteksi notifikasi & impor mutasi',
                     onTap: () => context.push('/sync'),
                   ),
+                  const Divider(indent: 16, endIndent: 16),
+                  _MenuTile(
+                    icon: Icons.workspace_premium_outlined,
+                    title: 'Langganan & Kuota AI',
+                    subtitle: user == null
+                        ? 'Uji coba 7 hari & upload bukti bayar'
+                        : '${SubscriptionRepository.effectiveTier(user).label} · Kuota AI ${SubscriptionRepository.remainingQuotaToday(user)}/${SubscriptionRepository.dailyQuotaLimit(user)}',
+                    onTap: () => context.push('/subscription'),
+                  ),
+                  const Divider(indent: 16, endIndent: 16),
+                  _MenuTile(
+                    icon: Icons.admin_panel_settings_outlined,
+                    title: 'Panel Verifikasi Admin (Lokal)',
+                    subtitle: 'Antrean bukti bayar, log audit & KPI konversi',
+                    onTap: () => context.push('/admin'),
+                  ),
                 ],
               ),
             ),
 
-            SectionHeader(title: 'Aplikasi'),
+            const SectionHeader(title: 'Aplikasi'),
             AppCard(
               padding: EdgeInsets.zero,
               child: Column(
@@ -257,7 +272,7 @@ class ProfileScreen extends ConsumerWidget {
             const SizedBox(height: 24),
             Center(
               child: Text(
-                'MahasiswaKu v1.0.0\nCatat · Pahami · Atur · Evaluasi',
+                'Budgetin Aja v1.0.0\nCatat · Pahami · Atur · Evaluasi',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
@@ -273,7 +288,7 @@ class ProfileScreen extends ConsumerWidget {
     WidgetRef ref,
     User user,
   ) async {
-    final controller = TextEditingController(
+    final TextEditingController controller = TextEditingController(
       text: Format.number(user.monthlyIncome),
     );
     final int? value = await showDialog<int>(
@@ -379,39 +394,39 @@ class ProfileScreen extends ConsumerWidget {
       builder: (BuildContext ctx) => StatefulBuilder(
         builder: (BuildContext ctx, void Function(void Function()) set) =>
             AlertDialog(
-              title: const Text('Kategori baru'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: name,
-                    autofocus: true,
-                    decoration: const InputDecoration(
-                      hintText: 'Nama kategori',
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  SegmentedChoice<CategoryType>(
-                    value: type,
-                    options: <(CategoryType, String)>[
-                      (CategoryType.expense, 'Pengeluaran'),
-                      (CategoryType.income, 'Pemasukan'),
-                    ],
-                    onChanged: (CategoryType v) => set(() => type = v),
-                  ),
-                ],
+          title: const Text('Kategori baru'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: name,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'Nama kategori',
+                ),
               ),
-              actions: <Widget>[
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Batal'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  child: const Text('Tambah'),
-                ),
-              ],
+              const SizedBox(height: 14),
+              SegmentedChoice<CategoryType>(
+                value: type,
+                options: const <(CategoryType, String)>[
+                  (CategoryType.expense, 'Pengeluaran'),
+                  (CategoryType.income, 'Pemasukan'),
+                ],
+                onChanged: (CategoryType v) => set(() => type = v),
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
             ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Tambah'),
+            ),
+          ],
+        ),
       ),
     );
     if (ok != true) return;
@@ -432,51 +447,51 @@ class ProfileScreen extends ConsumerWidget {
       builder: (BuildContext ctx) => StatefulBuilder(
         builder: (BuildContext ctx, void Function(void Function()) set) =>
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Notifikasi',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Pengingat membantu kamu membiasakan mencatat transaksi '
-                    'setiap hari.',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 16),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Pengingat harian mencatat'),
-                    subtitle: const Text('Setiap malam pukul 20.00'),
-                    value: reminder,
-                    onChanged: (bool v) {
-                      set(() => reminder = v);
-                      ref
-                          .read(notificationControllerProvider)
-                          .setDailyReminder(v);
-                    },
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Peringatan budget'),
-                    subtitle: const Text(
-                      'Ketika suatu kategori mencapai 85% budgetnya',
-                    ),
-                    value: budgetWarning,
-                    onChanged: (bool v) => set(() => budgetWarning = v),
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: const Text('Selesai'),
-                  ),
-                ],
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Notifikasi',
+                style: Theme.of(context).textTheme.titleLarge,
               ),
-            ),
+              const SizedBox(height: 6),
+              Text(
+                'Pengingat membantu kamu membiasakan mencatat transaksi '
+                'setiap hari.',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 16),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Pengingat harian mencatat'),
+                subtitle: const Text('Setiap malam pukul 20.00'),
+                value: reminder,
+                onChanged: (bool v) {
+                  set(() => reminder = v);
+                  ref
+                      .read(notificationControllerProvider)
+                      .setDailyReminder(v);
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Peringatan budget'),
+                subtitle: const Text(
+                  'Ketika suatu kategori mencapai 85% budgetnya',
+                ),
+                value: budgetWarning,
+                onChanged: (bool v) => set(() => budgetWarning = v),
+              ),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Selesai'),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -510,63 +525,61 @@ class ProfileScreen extends ConsumerWidget {
       builder: (BuildContext ctx) => StatefulBuilder(
         builder: (BuildContext ctx, void Function(void Function()) set) =>
             AlertDialog(
-              title: const Text('Ganti password'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: oldP,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Password lama',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: newP,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Password baru (min. 6 karakter)',
-                    ),
-                  ),
-                  if (error != null) ...[
-                    const SizedBox(height: 10),
-                    Text(
-                      error!,
-                      style: const TextStyle(
-                        color: AppColors.expense,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              actions: <Widget>[
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Batal'),
+          title: const Text('Ganti password'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: oldP,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Password lama',
                 ),
-                FilledButton(
-                  onPressed: () async {
-                    final int? userId = ref.read(currentUserProvider);
-                    if (userId == null) return;
-                    try {
-                      await ref
-                          .read(authRepositoryProvider)
-                          .changePassword(
-                            userId: userId,
-                            oldPassword: oldP.text,
-                            newPassword: newP.text,
-                          );
-                      if (ctx.mounted) Navigator.pop(ctx, true);
-                    } catch (e) {
-                      set(() => error = e.toString());
-                    }
-                  },
-                  child: const Text('Simpan'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: newP,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Password baru (min. 6 karakter)',
+                ),
+              ),
+              if (error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  error!,
+                  style: const TextStyle(
+                    color: AppColors.expense,
+                    fontSize: 13,
+                  ),
                 ),
               ],
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
             ),
+            FilledButton(
+              onPressed: () async {
+                final int? userId = ref.read(currentUserProvider);
+                if (userId == null) return;
+                try {
+                  await ref.read(authRepositoryProvider).changePassword(
+                        userId: userId,
+                        oldPassword: oldP.text,
+                        newPassword: newP.text,
+                      );
+                  if (ctx.mounted) Navigator.pop(ctx, true);
+                } catch (e) {
+                  set(() => error = e.toString());
+                }
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
       ),
     );
     if (ok == true && context.mounted) {

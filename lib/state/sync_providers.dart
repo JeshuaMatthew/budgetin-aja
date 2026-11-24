@@ -1,13 +1,81 @@
 import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/app_database.dart';
 import '../data/providers.dart';
 import '../services/sync/notification_parser.dart';
-import 'dashboard_providers.dart';
 
-/// Transaksi yang terdeteksi dari notifikasi atau impor file yang menunggu konfirmasi.
+class SyncSettings {
+  const SyncSettings({
+    this.enabled = true,
+    this.autoSave = false,
+  });
+
+  final bool enabled;
+  final bool autoSave;
+
+  SyncSettings copyWith({bool? enabled, bool? autoSave}) => SyncSettings(
+        enabled: enabled ?? this.enabled,
+        autoSave: autoSave ?? this.autoSave,
+      );
+}
+
+class SyncSettingsNotifier extends StateNotifier<SyncSettings> {
+  SyncSettingsNotifier() : super(const SyncSettings()) {
+    _load();
+  }
+
+  static const String _key = 'mahasiswaku_sync_settings';
+
+  Future<void> _load() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final String? raw = prefs.getString(_key);
+      if (raw == null) return;
+      final Map<String, dynamic> j = jsonDecode(raw) as Map<String, dynamic>;
+      state = SyncSettings(
+        enabled: j['enabled'] as bool? ?? true,
+        autoSave: j['autoSave'] as bool? ?? false,
+      );
+    } catch (_) {
+      // ignore
+    }
+  }
+
+  Future<void> setEnabled(bool v) async {
+    state = state.copyWith(enabled: v);
+    await _save();
+  }
+
+  Future<void> setAutoSave(bool v) async {
+    state = state.copyWith(autoSave: v);
+    await _save();
+  }
+
+  Future<void> _save() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _key,
+        jsonEncode(<String, dynamic>{
+          'enabled': state.enabled,
+          'autoSave': state.autoSave,
+        }),
+      );
+    } catch (_) {
+      // ignore
+    }
+  }
+}
+
+final StateNotifierProvider<SyncSettingsNotifier, SyncSettings>
+    syncSettingsProvider =
+    StateNotifierProvider<SyncSettingsNotifier, SyncSettings>(
+  (Ref ref) => SyncSettingsNotifier(),
+);
+
 class PendingTransaction {
   const PendingTransaction({
     required this.id,
@@ -29,27 +97,6 @@ class PendingTransaction {
   final int? suggestedAccountId;
   final int? suggestedCategoryId;
 
-  PendingTransaction copyWith({
-    String? id,
-    String? source,
-    int? amount,
-    TxType? type,
-    String? description,
-    DateTime? date,
-    int? suggestedAccountId,
-    int? suggestedCategoryId,
-  }) =>
-      PendingTransaction(
-        id: id ?? this.id,
-        source: source ?? this.source,
-        amount: amount ?? this.amount,
-        type: type ?? this.type,
-        description: description ?? this.description,
-        date: date ?? this.date,
-        suggestedAccountId: suggestedAccountId ?? this.suggestedAccountId,
-        suggestedCategoryId: suggestedCategoryId ?? this.suggestedCategoryId,
-      );
-
   Map<String, dynamic> toJson() => <String, dynamic>{
         'id': id,
         'source': source,
@@ -61,110 +108,60 @@ class PendingTransaction {
         'suggestedCategoryId': suggestedCategoryId,
       };
 
-  factory PendingTransaction.fromJson(Map<String, dynamic> json) =>
+  factory PendingTransaction.fromJson(Map<String, dynamic> j) =>
       PendingTransaction(
-        id: json['id'] as String,
-        source: json['source'] as String? ?? 'Notifikasi',
-        amount: json['amount'] as int? ?? 0,
-        type: TxType.fromValue(json['type'] as String? ?? 'EXPENSE'),
-        description: json['description'] as String? ?? '',
-        date: DateTime.tryParse(json['date'] as String? ?? '') ??
-            DateTime.now(),
-        suggestedAccountId: json['suggestedAccountId'] as int?,
-        suggestedCategoryId: json['suggestedCategoryId'] as int?,
+        id: j['id'] as String,
+        source: j['source'] as String,
+        amount: j['amount'] as int,
+        type: TxType.fromValue(j['type'] as String),
+        description: j['description'] as String,
+        date: DateTime.parse(j['date'] as String),
+        suggestedAccountId: j['suggestedAccountId'] as int?,
+        suggestedCategoryId: j['suggestedCategoryId'] as int?,
       );
 }
 
-/// Pengaturan sinkronisasi notifikasi.
-class SyncSettings {
-  const SyncSettings({
-    this.enabled = true,
-    this.autoSave = false,
-  });
-
-  final bool enabled;
-  final bool autoSave;
-
-  SyncSettings copyWith({bool? enabled, bool? autoSave}) => SyncSettings(
-        enabled: enabled ?? this.enabled,
-        autoSave: autoSave ?? this.autoSave,
-      );
-}
-
-const String _kPendingTxKey = 'mahasiswaku_pending_transactions';
-const String _kSyncEnabledKey = 'mahasiswaku_sync_enabled';
-const String _kSyncAutoSaveKey = 'mahasiswaku_sync_autosave';
-
-/// Notifier pengaturan sinkronisasi.
-final NotifierProvider<SyncSettingsNotifier, SyncSettings> syncSettingsProvider =
-    NotifierProvider<SyncSettingsNotifier, SyncSettings>(
-        SyncSettingsNotifier.new);
-
-class SyncSettingsNotifier extends Notifier<SyncSettings> {
-  @override
-  SyncSettings build() {
+class PendingTransactionsNotifier
+    extends StateNotifier<List<PendingTransaction>> {
+  PendingTransactionsNotifier(this._ref) : super(const <PendingTransaction>[]) {
     _load();
-    return const SyncSettings();
   }
+
+  final Ref _ref;
+  static const String _key = 'mahasiswaku_pending_transactions';
 
   Future<void> _load() async {
-    final SharedPreferences sp = await SharedPreferences.getInstance();
-    final bool en = sp.getBool(_kSyncEnabledKey) ?? true;
-    final bool auto = sp.getBool(_kSyncAutoSaveKey) ?? false;
-    state = SyncSettings(enabled: en, autoSave: auto);
-  }
-
-  Future<void> setEnabled(bool value) async {
-    state = state.copyWith(enabled: value);
-    final SharedPreferences sp = await SharedPreferences.getInstance();
-    await sp.setBool(_kSyncEnabledKey, value);
-  }
-
-  Future<void> setAutoSave(bool value) async {
-    state = state.copyWith(autoSave: value);
-    final SharedPreferences sp = await SharedPreferences.getInstance();
-    await sp.setBool(_kSyncAutoSaveKey, value);
-  }
-}
-
-/// Daftar transaksi yang terdeteksi dan menunggu tinjauan/konfirmasi pengguna.
-final NotifierProvider<PendingTransactionsNotifier, List<PendingTransaction>>
-    pendingTransactionsProvider =
-    NotifierProvider<PendingTransactionsNotifier, List<PendingTransaction>>(
-        PendingTransactionsNotifier.new);
-
-class PendingTransactionsNotifier extends Notifier<List<PendingTransaction>> {
-  @override
-  List<PendingTransaction> build() {
-    _restore();
-    return const <PendingTransaction>[];
-  }
-
-  Future<void> _restore() async {
-    final SharedPreferences sp = await SharedPreferences.getInstance();
-    final String? raw = sp.getString(_kPendingTxKey);
-    if (raw != null && raw.isNotEmpty) {
-      try {
-        final List<dynamic> list = jsonDecode(raw) as List<dynamic>;
-        state = list
-            .map((e) => PendingTransaction.fromJson(e as Map<String, dynamic>))
-            .toList();
-      } catch (_) {}
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final String? raw = prefs.getString(_key);
+      if (raw == null) return;
+      final List<dynamic> list = jsonDecode(raw) as List<dynamic>;
+      state = list
+          .map((e) => PendingTransaction.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } catch (_) {
+      // ignore
     }
   }
 
   Future<void> _persist() async {
-    final SharedPreferences sp = await SharedPreferences.getInstance();
-    final String raw =
-        jsonEncode(state.map((PendingTransaction t) => t.toJson()).toList());
-    await sp.setString(_kPendingTxKey, raw);
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _key,
+        jsonEncode(state.map((PendingTransaction e) => e.toJson()).toList()),
+      );
+    } catch (_) {
+      // ignore
+    }
   }
 
-  /// Tambahkan transaksi dari hasil parsing notifikasi.
   Future<void> addParsedNotification(ParsedNotification parsed) async {
-    // Cari akun yang paling cocok berdasarkan tipe
     final List<Account> accounts =
-        ref.read(accountsProvider).valueOrNull ?? const <Account>[];
+        _ref.read(accountsProvider).valueOrNull ?? const <Account>[];
+    final List<Category> categories =
+        _ref.read(categoriesProvider).valueOrNull ?? const <Category>[];
+
     int? matchedAccountId;
     for (final Account a in accounts) {
       if (a.type == parsed.suggestedAccountType.value) {
@@ -174,9 +171,6 @@ class PendingTransactionsNotifier extends Notifier<List<PendingTransaction>> {
     }
     matchedAccountId ??= accounts.isNotEmpty ? accounts.first.id : null;
 
-    // Cari kategori yang cocok
-    final List<Category> categories =
-        ref.read(categoriesProvider).valueOrNull ?? const <Category>[];
     int? matchedCategoryId;
     if (parsed.suggestedCategoryKeyword != null) {
       for (final Category c in categories) {
@@ -186,17 +180,10 @@ class PendingTransactionsNotifier extends Notifier<List<PendingTransaction>> {
         }
       }
     }
-    // Fallback: kategori pertama yang sesuai tipe
-    if (matchedCategoryId == null) {
-      final String requiredType =
-          parsed.type == TxType.income ? 'INCOME' : 'EXPENSE';
-      for (final Category c in categories) {
-        if (c.type == requiredType) {
-          matchedCategoryId = c.id;
-          break;
-        }
-      }
-    }
+    matchedCategoryId ??= categories
+        .where((Category c) => c.type == parsed.type.value)
+        .firstOrNull
+        ?.id;
 
     final PendingTransaction item = PendingTransaction(
       id: '${DateTime.now().millisecondsSinceEpoch}_${parsed.amount}',
@@ -209,14 +196,13 @@ class PendingTransactionsNotifier extends Notifier<List<PendingTransaction>> {
       suggestedCategoryId: matchedCategoryId,
     );
 
-    // Cek apakah auto-save aktif
-    final bool autoSave = ref.read(syncSettingsProvider).autoSave;
-    final int? userId = ref.read(currentUserProvider);
-    if (autoSave &&
+    final SyncSettings settings = _ref.read(syncSettingsProvider);
+    final int? userId = _ref.read(currentUserProvider);
+    if (settings.autoSave &&
         userId != null &&
         matchedAccountId != null &&
         matchedCategoryId != null) {
-      await ref.read(financeRepositoryProvider).addTransaction(
+      await _ref.read(financeRepositoryProvider).addTransaction(
             userId: userId,
             accountId: matchedAccountId,
             categoryId: matchedCategoryId,
@@ -225,7 +211,6 @@ class PendingTransactionsNotifier extends Notifier<List<PendingTransaction>> {
             date: item.date,
             description: item.description,
           );
-      ref.invalidate(dashboardProvider);
       return;
     }
 
@@ -233,21 +218,33 @@ class PendingTransactionsNotifier extends Notifier<List<PendingTransaction>> {
     await _persist();
   }
 
-  /// Konfirmasi dan simpan transaksi ke database utama.
   Future<void> confirmAndSave(
     PendingTransaction item, {
     int? accountId,
     int? categoryId,
     String? note,
   }) async {
-    final int? userId = ref.read(currentUserProvider);
+    final int? userId = _ref.read(currentUserProvider);
     if (userId == null) return;
 
-    final int accId = item.suggestedAccountId ?? accountId ?? 0;
-    final int catId = item.suggestedCategoryId ?? categoryId ?? 0;
+    final List<Account> accounts =
+        _ref.read(accountsProvider).valueOrNull ?? const <Account>[];
+    final List<Category> categories =
+        _ref.read(categoriesProvider).valueOrNull ?? const <Category>[];
+
+    final int accId = accountId ??
+        item.suggestedAccountId ??
+        (accounts.isNotEmpty ? accounts.first.id : 0);
+    final int catId = categoryId ??
+        item.suggestedCategoryId ??
+        categories
+            .where((Category c) => c.type == item.type.value)
+            .firstOrNull
+            ?.id ??
+        0;
     if (accId == 0 || catId == 0) return;
 
-    await ref.read(financeRepositoryProvider).addTransaction(
+    await _ref.read(financeRepositoryProvider).addTransaction(
           userId: userId,
           accountId: accId,
           categoryId: catId,
@@ -259,19 +256,22 @@ class PendingTransactionsNotifier extends Notifier<List<PendingTransaction>> {
 
     state = state.where((PendingTransaction t) => t.id != item.id).toList();
     await _persist();
-    ref.invalidate(dashboardProvider);
   }
 
-  /// Abaikan transaksi
   Future<void> dismiss(String id) async {
     state = state.where((PendingTransaction t) => t.id != id).toList();
     await _persist();
   }
 
-  /// Bersihkan semua
   Future<void> clearAll() async {
     state = const <PendingTransaction>[];
     await _persist();
   }
 }
 
+final StateNotifierProvider<PendingTransactionsNotifier,
+    List<PendingTransaction>> pendingTransactionsProvider =
+    StateNotifierProvider<PendingTransactionsNotifier,
+        List<PendingTransaction>>(
+  (Ref ref) => PendingTransactionsNotifier(ref),
+);

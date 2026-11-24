@@ -1,61 +1,51 @@
 import 'package:flutter/material.dart';
 
-/// Palet warna MahasiswaKu.
-///
-/// Prinsip: warna membantu pemahaman, bukan dekorasi.
-/// Setiap warna punya pasangan teks agar status tidak hanya bergantung warna.
-abstract final class AppColors {
-  static const Color primary = Color(0xFF4F6DF5);
-  static const Color primaryDark = Color(0xFF3A55D9);
-  static const Color primarySoft = Color(0xFFEDF1FF);
+class AppColors {
+  AppColors._();
 
-  static const Color income = Color(0xFF16A34A);
-  static const Color incomeSoft = Color(0xFFE7F7EE);
+  static const Color background = Color(0xFFF6F7FB);
+  static const Color surface = Color(0xFFFFFFFF);
+  static const Color surfaceMuted = Color(0xFFEEF1F6);
+  static const Color border = Color(0xFFE3E7F0);
 
-  static const Color expense = Color(0xFFE11D48);
-  static const Color expenseSoft = Color(0xFFFFECEF);
+  static const Color primary = Color(0xFF1F6FEB);
+  static const Color primarySoft = Color(0xFFEBF2FE);
 
-  static const Color warning = Color(0xFFF59E0B);
-  static const Color warningSoft = Color(0xFFFFF6E5);
+  static const Color textPrimary = Color(0xFF111827);
+  static const Color textSecondary = Color(0xFF4B5563);
+  static const Color textTertiary = Color(0xFF6B7280);
 
-  static const Color risk = Color(0xFFDC2626);
+  static const Color income = Color(0xFF0E9F6E);
+  static const Color incomeSoft = Color(0xFFE7F7F1);
+
+  static const Color expense = Color(0xFFE02424);
+  static const Color expenseSoft = Color(0xFFFDECEC);
+
+  static const Color safe = Color(0xFF0E9F6E);
+  static const Color safeSoft = Color(0xFFE7F7F1);
+
+  static const Color warning = Color(0xFFD97706);
+  static const Color warningSoft = Color(0xFFFEF3C7);
+
+  static const Color risk = Color(0xFFE02424);
   static const Color riskSoft = Color(0xFFFDECEC);
 
-  static const Color safe = Color(0xFF16A34A);
-  static const Color safeSoft = Color(0xFFE7F7EE);
-
-  static const Color background = Color(0xFFF7F8FC);
-  static const Color surface = Color(0xFFFFFFFF);
-  static const Color surfaceMuted = Color(0xFFF1F3F9);
-
-  static const Color textPrimary = Color(0xFF171A21);
-  static const Color textSecondary = Color(0xFF5C6270);
-  static const Color textTertiary = Color(0xFF8B91A1);
-  static const Color border = Color(0xFFE4E7EF);
-
-  /// Permukaan gelap (kartu saldo, panel merek).
-  static const Color ink = Color(0xFF14161D);
-  static const Color onInk = Color(0xFFF7F8FC);
-  static const Color onInkMuted = Color(0xFF9AA0B0);
-
-  /// Aksen untuk teks di atas permukaan gelap (kontras WCAG AA).
-  static const Color primaryOnInk = Color(0xFF9DB2FF);
-
-  /// Warna untuk donut chart per kategori.
-  static const List<String> categoryPalette = <String>[
-    '#F97316', // Food
-    '#3B82F6', // Transportation
-    '#8B5CF6', // Education
-    '#06B6D4', // Bills
-    '#EC4899', // Lifestyle
-    '#14B8A6', // Housing
-    '#64748B', // Others
-    '#22C55E', // Income
-    '#F59E0B', // Savings / Emergency
-    '#EF4444', // Debt
+  static const List<Color> palette = <Color>[
+    Color(0xFF1F6FEB),
+    Color(0xFF0E9F6E),
+    Color(0xFF7C3AED),
+    Color(0xFFD97706),
+    Color(0xFFEC4899),
+    Color(0xFF0891B2),
+    Color(0xFF64748B),
+    Color(0xFFEA580C),
+    Color(0xFF2563EB),
+    Color(0xFF059669),
   ];
 
-  static Color colorAt(int index) =>
-      Color(int.parse(categoryPalette[index % categoryPalette.length]
-          .replaceFirst('#', '0xFF')));
+  static Color colorAt(int index) {
+    if (palette.isEmpty) return primary;
+    final int safeIndex = index < 0 ? 0 : index % palette.length;
+    return palette[safeIndex];
+  }
 }

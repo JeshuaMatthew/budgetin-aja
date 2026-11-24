@@ -1,182 +1,87 @@
-import '../core/utils/format.dart';
+import 'dart:math' as math;
 
-/// Status kesehatan keuangan (PRD §14).
-/// Selalu punya pasangan teks — warna tidak boleh jadi satu-satunya indikator.
 enum HealthStatus {
-  safe('Aman', 'Pengeluaran masih sesuai budget.'),
-  attention('Perlu Perhatian', 'Pengeluaran mulai mendekati batas.'),
-  risk('Berisiko', 'Pengeluaran berpotensi membuat uang habis sebelum akhir bulan.');
+  safe('Aman'),
+  attention('Perlu Perhatian'),
+  risk('Berisiko');
 
-  const HealthStatus(this.label, this.description);
-
+  const HealthStatus(this.label);
   final String label;
-  final String description;
 }
 
-/// Hasil perhitungan financial forecast (PRD §15, §27).
 class ForecastResult {
   const ForecastResult({
-    required this.balance,
-    required this.remainingDays,
-    required this.elapsedDays,
     required this.dailyLimit,
-    required this.avgDailyExpense,
+    required this.remainingDays,
     required this.projectedEndBalance,
+    required this.willRunOut,
+    required this.runOutDate,
+    required this.suggestedReduction,
     required this.status,
-    required this.monthExpense,
-    required this.monthIncome,
-    this.runOutDate,
-    this.suggestedReduction = 0,
-    this.willRunOut = false,
   });
 
-  final int balance;
-  final int remainingDays;
-  final int elapsedDays;
-
-  /// Available Balance ÷ Remaining Days (PRD §27).
   final int dailyLimit;
-
-  /// Rata-rata pengeluaran per hari sejauh bulan berjalan.
-  final double avgDailyExpense;
-
-  /// Proyeksi saldo di akhir bulan dengan pola pengeluaran sekarang.
+  final int remainingDays;
   final int projectedEndBalance;
-
-  final HealthStatus status;
-  final int monthExpense;
-  final int monthIncome;
-
-  /// Tanggal perkiraan uang habis (jika willRunOut).
-  final DateTime? runOutDate;
-
-  /// Rekomendasi pengurangan pengeluaran per hari agar tetap aman.
-  final int suggestedReduction;
-
   final bool willRunOut;
-
-  /// Selisih pemasukan − pengeluaran bulan berjalan.
-  int get savings => monthIncome - monthExpense;
-
-  double get savingsRatePercent => monthIncome == 0
-      ? 0
-      : (savings / monthIncome) * 100;
+  final DateTime? runOutDate;
+  final int suggestedReduction;
+  final HealthStatus status;
 }
 
-/// Kalkulator forecast — pure function supaya mudah ditest (PRD §15, §27).
-abstract final class ForecastCalculator {
-  /// [balance]  saldo tersedia sekarang.
-  /// [now]      tanggal berjalan.
-  /// [monthExpense] total pengeluaran bulan berjalan.
-  /// [monthIncome]  total pemasukan bulan berjalan.
-  /// [budgetUsage]  rata-rata pemakaian budget (0–100), opsional.
+class ForecastCalculator {
+  ForecastCalculator._();
+
   static ForecastResult calculate({
     required int balance,
     required DateTime now,
     required int monthExpense,
     required int monthIncome,
-    double budgetUsage = 0,
+    required double budgetUsage,
   }) {
-    final int elapsed = Month.elapsedDays(now);
-    final int remaining = Month.remainingDays(now);
+    final int daysInMonth = DateTime(now.year, now.month + 1, 0).day;
+    final int remainingDays = math.max(1, daysInMonth - now.day + 1);
+    final int elapsedDays = math.max(1, now.day);
 
     final int dailyLimit =
-        remaining <= 0 ? 0 : (balance < 0 ? 0 : balance ~/ remaining);
-    final double avgDaily =
-        elapsed <= 0 ? 0 : monthExpense / elapsed;
+        balance <= 0 ? 0 : (balance / remainingDays).floor();
+    final double avgDailyBurn = monthExpense / elapsedDays;
+    final int projectedEndBalance =
+        (balance - avgDailyBurn * (remainingDays - 1)).round();
 
-    final int projected =
-        (balance - avgDaily * remaining).round();
-
-    // Pola pengeluaran: jika rata-rata harian > limit harian, uang habis
-    // sebelum akhir bulan.
-    bool willRunOut = projected < 0;
+    bool willRunOut = false;
     DateTime? runOutDate;
     int suggestedReduction = 0;
 
-    if (avgDaily > 0) {
-      final double daysLeft = balance / avgDaily;
-      if (daysLeft < remaining) {
-        willRunOut = true;
-        final int whole = daysLeft.floor();
-        runOutDate = DateTime(now.year, now.month, now.day + whole);
-      }
+    if (balance <= 0) {
+      willRunOut = true;
+      runOutDate = DateTime(now.year, now.month, now.day);
+      suggestedReduction = avgDailyBurn.round();
+    } else if (projectedEndBalance < 0 && avgDailyBurn > 0) {
+      willRunOut = true;
+      final int daysUntilEmpty = math.max(1, (balance / avgDailyBurn).floor());
+      runOutDate = DateTime(now.year, now.month, now.day)
+          .add(Duration(days: daysUntilEmpty));
+      suggestedReduction = math.max(0, (avgDailyBurn - dailyLimit).ceil());
     }
 
-    if (willRunOut && remaining > 0 && balance > 0) {
-      final double needed = balance / remaining;
-      suggestedReduction = (avgDaily - needed).ceil().clamp(0, 1 << 31);
-    } else if (willRunOut && balance <= 0) {
-      suggestedReduction = avgDaily.ceil().clamp(0, 1 << 31);
+    HealthStatus status = HealthStatus.safe;
+    if (balance <= 0 || willRunOut || budgetUsage >= 100) {
+      status = HealthStatus.risk;
+    } else if (budgetUsage >= 80 ||
+        (monthIncome > 0 && monthExpense > monthIncome * 0.85) ||
+        (dailyLimit > 0 && avgDailyBurn > dailyLimit * 1.15)) {
+      status = HealthStatus.attention;
     }
-
-    final HealthStatus status = _status(
-      willRunOut: willRunOut,
-      projected: projected,
-      balance: balance,
-      budgetUsage: budgetUsage,
-      avgDaily: avgDaily,
-      dailyLimit: dailyLimit,
-    );
 
     return ForecastResult(
-      balance: balance,
-      remainingDays: remaining,
-      elapsedDays: elapsed,
       dailyLimit: dailyLimit,
-      avgDailyExpense: avgDaily,
-      projectedEndBalance: projected,
-      status: status,
-      monthExpense: monthExpense,
-      monthIncome: monthIncome,
+      remainingDays: remainingDays,
+      projectedEndBalance: projectedEndBalance,
+      willRunOut: willRunOut,
       runOutDate: runOutDate,
       suggestedReduction: suggestedReduction,
-      willRunOut: willRunOut,
+      status: status,
     );
-  }
-
-  static HealthStatus _status({
-    required bool willRunOut,
-    required int projected,
-    required int balance,
-    required double budgetUsage,
-    required double avgDaily,
-    required int dailyLimit,
-  }) {
-    if (willRunOut || budgetUsage >= 100 || balance <= 0) {
-      return HealthStatus.risk;
-    }
-    final bool budgetNear = budgetUsage >= 85;
-    final bool overDaily = dailyLimit > 0 && avgDaily > dailyLimit;
-    final bool thinCushion =
-        balance > 0 && projected >= 0 && projected < balance * 0.15;
-    if (budgetNear || overDaily || thinCushion) {
-      return HealthStatus.attention;
-    }
-    return HealthStatus.safe;
-  }
-}
-
-/// Ringkasan finansial untuk dashboard (PRD §13, §14).
-class FinancialSummary {
-  const FinancialSummary({
-    required this.balance,
-    required this.income,
-    required this.expense,
-    required this.savings,
-    required this.forecast,
-    required this.budgetUsagePercent,
-  });
-
-  final int balance;
-  final int income;
-  final int expense;
-  final int savings;
-  final ForecastResult forecast;
-  final double budgetUsagePercent;
-
-  String get savingsRateText {
-    if (income <= 0) return '0%';
-    return Format.percent((savings / income) * 100);
   }
 }
