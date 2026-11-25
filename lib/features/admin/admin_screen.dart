@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
+import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/proof_preview_card.dart';
 import '../../data/app_database.dart';
 import '../../data/providers.dart';
-import '../../data/subscription_repository.dart';
+
+enum _AdminTab { pending, approved, rejected, logs }
 
 class AdminScreen extends ConsumerStatefulWidget {
   const AdminScreen({super.key});
@@ -16,51 +19,129 @@ class AdminScreen extends ConsumerStatefulWidget {
   ConsumerState<AdminScreen> createState() => _AdminScreenState();
 }
 
-class _AdminScreenState extends ConsumerState<AdminScreen>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 4, vsync: this);
+class _AdminScreenState extends ConsumerState<AdminScreen> {
+  _AdminTab _tab = _AdminTab.pending;
+  bool _busy = false;
 
-  @override
-  void dispose() {
-    _tabs.dispose();
-    super.dispose();
+  Future<void> _approve(PaymentSubmissionModel sub) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final cloud = ref.read(firebaseSyncProvider);
+      if (cloud.isSignedIn && cloud.isFirebaseAdmin) {
+        final adminLabel = cloud.firebaseUser?.email.isNotEmpty == true
+            ? cloud.firebaseUser!.email
+            : 'Admin Cloud';
+        await ref.read(firebaseSyncProvider.notifier).adminApproveSubmission(sub, adminLabel);
+      } else {
+        ref.read(subscriptionRepoProvider).approveSubmission(sub.id);
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Pengajuan ${sub.userName} disetujui & Premium aktif.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
-  Future<void> _approve(PaymentSubmission sub) async {
-    await ref.read(subscriptionRepositoryProvider).approveSubmission(sub.id);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: AppColors.income,
-        content: Text(
-          'Pembayaran ${sub.userName} disetujui. Status akun menjadi Premium aktif.',
+  void _showRejectDialog(PaymentSubmissionModel sub) {
+    final reasonCtrl = TextEditingController(
+      text: 'Nominal atau bukti transfer tidak sesuai, silakan unggah ulang.',
+    );
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Tolak Bukti Pembayaran'),
+        content: TextField(
+          controller: reasonCtrl,
+          maxLines: 3,
+          decoration: const InputDecoration(labelText: 'Alasan penolakan'),
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final reason = reasonCtrl.text;
+              Navigator.of(ctx).pop();
+              if (_busy) return;
+              setState(() => _busy = true);
+              try {
+                final cloud = ref.read(firebaseSyncProvider);
+                if (cloud.isSignedIn && cloud.isFirebaseAdmin) {
+                  final adminLabel = cloud.firebaseUser?.email.isNotEmpty == true
+                      ? cloud.firebaseUser!.email
+                      : 'Admin Cloud';
+                  await ref
+                      .read(firebaseSyncProvider.notifier)
+                      .adminRejectSubmission(sub, reason, adminLabel);
+                } else {
+                  ref.read(subscriptionRepoProvider).rejectSubmission(sub.id, reason);
+                }
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Pengajuan ${sub.userName} ditolak.')),
+                );
+              } catch (e) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+                );
+              } finally {
+                if (mounted) setState(() => _busy = false);
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.expense,
+              minimumSize: const Size(120, 42),
+            ),
+            child: const Text('Konfirmasi Tolak'),
+          ),
+        ],
       ),
     );
   }
 
-  Future<void> _reject(PaymentSubmission sub) async {
-    final TextEditingController reasonCtrl = TextEditingController();
-    final String? reason = await showDialog<String>(
+  void _showAddAdminDialog() {
+    final uidCtrl = TextEditingController();
+    final emailCtrl = TextEditingController();
+    final labelCtrl = TextEditingController(text: 'Tim Admin Budgetin Aja');
+
+    showDialog<void>(
       context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('Tolak Pengajuan Pembayaran'),
+      builder: (ctx) => AlertDialog(
+        title: const Text('Tambah Admin Baru'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Masukkan alasan penolakan untuk ${sub.userName}:',
-              style: const TextStyle(fontSize: 13),
+            TextField(
+              controller: uidCtrl,
+              decoration: const InputDecoration(
+                labelText: 'ID Akun (UID)',
+                hintText: 'Salin ID akun yang mau dijadikan admin',
+              ),
             ),
             const SizedBox(height: 10),
             TextField(
-              controller: reasonCtrl,
-              autofocus: true,
-              maxLines: 2,
+              controller: emailCtrl,
+              keyboardType: TextInputType.emailAddress,
               decoration: const InputDecoration(
-                hintText: 'Contoh: Nominal transfer tidak sesuai atau gambar buram',
+                labelText: 'Email Google',
+                hintText: 'admin@kampus.ac.id',
               ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: labelCtrl,
+              decoration: const InputDecoration(labelText: 'Nama / Peran'),
             ),
           ],
         ),
@@ -70,383 +151,578 @@ class _AdminScreenState extends ConsumerState<AdminScreen>
             child: const Text('Batal'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(reasonCtrl.text),
-            style: FilledButton.styleFrom(backgroundColor: AppColors.risk),
-            child: const Text('Tolak Pengajuan'),
+            onPressed: () async {
+              final uid = uidCtrl.text.trim();
+              final email = emailCtrl.text.trim();
+              final label = labelCtrl.text.trim();
+              if (uid.isEmpty || email.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('ID Akun dan Email wajib diisi.')),
+                );
+                return;
+              }
+              Navigator.of(ctx).pop();
+              try {
+                await ref.read(firebaseSyncProvider.notifier).adminRegisterAdminUid(
+                      uid: uid,
+                      email: email,
+                      label: label.isEmpty ? 'Admin Keuangan' : label,
+                    );
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Admin $email berhasil didaftarkan.')),
+                );
+              } catch (e) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+                );
+              }
+            },
+            style: FilledButton.styleFrom(minimumSize: const Size(120, 42)),
+            child: const Text('Simpan Admin'),
           ),
         ],
       ),
     );
-    if (reason == null) return;
-    await ref.read(subscriptionRepositoryProvider).rejectSubmission(
-          sub.id,
-          reason: reason,
-        );
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: AppColors.risk,
-        content: Text('Pengajuan ${sub.userName} ditolak dengan alasan tercatat.'),
-      ),
+  }
+
+  Widget _buildSubmissionList(List<PaymentSubmissionModel> items, String emptyMsg) {
+    if (items.isEmpty) {
+      return AppCard(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 20),
+          child: Center(
+            child: Text(
+              emptyMsg,
+              style: const TextStyle(fontSize: 13.5, color: AppColors.textTertiary),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        for (final sub in items) ...[
+          Builder(
+            builder: (context) {
+              final status = PaymentStatus.fromCode(sub.status);
+              final badgeColor = status == PaymentStatus.approved
+                  ? AppColors.income
+                  : status == PaymentStatus.rejected
+                      ? AppColors.risk
+                      : AppColors.warning;
+              final badgeSoft = status == PaymentStatus.approved
+                  ? AppColors.incomeSoft
+                  : status == PaymentStatus.rejected
+                      ? AppColors.riskSoft
+                      : AppColors.warningSoft;
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  sub.userName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  sub.userEmail,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          StatusBadge(
+                            label: status.label,
+                            color: badgeColor,
+                            softColor: badgeSoft,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            KeyValueRow(
+                              label: 'Paket & Nominal',
+                              value: '${sub.planLabel} (${Format.rupiah(sub.amount)})',
+                            ),
+                            KeyValueRow(label: 'Metode', value: sub.paymentMethod),
+                            KeyValueRow(
+                              label: 'Dikirim',
+                              value:
+                                  '${Format.date(sub.submittedAt)} ${Format.time(sub.submittedAt)}',
+                            ),
+                            if (sub.note != null) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'Catatan: ${sub.note}',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                            if (sub.rejectionReason != null) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'Alasan penolakan: ${sub.rejectionReason}',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppColors.expense,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      ProofImagePreview(
+                        proofDataUrl: sub.proofImageDataUrl,
+                        fileName: sub.proofFileName,
+                        height: 150,
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          FilledButton.tonalIcon(
+                            onPressed: () => ZoomableProofDialog.show(
+                              context,
+                              proofDataUrl: sub.proofImageDataUrl,
+                              fileName: sub.proofFileName,
+                              title: 'Bukti: ${sub.userName}',
+                            ),
+                            icon: const Icon(Icons.zoom_in_rounded, size: 17),
+                            label: const Text('Lihat Bukti'),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 42),
+                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                            ),
+                          ),
+                          if (status == PaymentStatus.pending) ...[
+                            FilledButton.tonalIcon(
+                              onPressed: _busy ? null : () => _showRejectDialog(sub),
+                              icon: const Icon(Icons.cancel_outlined, size: 17),
+                              label: const Text('Tolak'),
+                              style: FilledButton.styleFrom(
+                                foregroundColor: AppColors.expense,
+                                backgroundColor: AppColors.expenseSoft,
+                                minimumSize: const Size(0, 42),
+                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                              ),
+                            ),
+                            FilledButton.icon(
+                              onPressed: _busy ? null : () => _approve(sub),
+                              icon: const Icon(Icons.check_circle_outline_rounded, size: 17),
+                              label: const Text('Setujui & Aktifkan'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.income,
+                                minimumSize: const Size(0, 42),
+                                padding: const EdgeInsets.symmetric(horizontal: 16),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final List<PaymentSubmission> all =
-        ref.watch(allPaymentSubmissionsProvider).valueOrNull ??
-            const <PaymentSubmission>[];
-    final List<VerificationAuditLog> logs =
-        ref.watch(verificationLogsProvider).valueOrNull ??
-            const <VerificationAuditLog>[];
-    final SubscriptionKpiSummary? kpi =
-        ref.watch(subscriptionKpiProvider).valueOrNull;
+    final cloud = ref.watch(firebaseSyncProvider);
 
-    final List<PaymentSubmission> pending = all
-        .where((PaymentSubmission s) => s.status == PaymentStatus.pending.value)
-        .toList();
-    final List<PaymentSubmission> approved = all
-        .where(
-            (PaymentSubmission s) => s.status == PaymentStatus.approved.value)
-        .toList();
-    final List<PaymentSubmission> rejected = all
-        .where(
-            (PaymentSubmission s) => s.status == PaymentStatus.rejected.value)
-        .toList();
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Panel Verifikasi Admin'),
-        bottom: TabBar(
-          controller: _tabs,
-          isScrollable: true,
-          labelColor: AppColors.primary,
-          unselectedLabelColor: AppColors.textSecondary,
-          indicatorColor: AppColors.primary,
-          tabs: [
-            Tab(text: 'Antrean (${pending.length})'),
-            Tab(text: 'Disetujui (${approved.length})'),
-            Tab(text: 'Ditolak (${rejected.length})'),
-            Tab(text: 'Log Audit (${logs.length})'),
-          ],
+    // Role enforcement: signed-in Firebase non-admin users cannot access Admin actions
+    if (cloud.isSignedIn && !cloud.isFirebaseAdmin) {
+      final fbUser = cloud.firebaseUser;
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          title: const Text('Verifikasi Pembayaran'),
+          leading: IconButton(
+            onPressed: () => context.pop(),
+            icon: const Icon(Icons.arrow_back_rounded),
+          ),
         ),
-      ),
-      body: Column(
-        children: [
-          if (kpi != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+        body: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
               child: AppCard(
-                color: AppColors.primarySoft,
-                borderColor: AppColors.primary.withValues(alpha: 0.25),
-                padding: const EdgeInsets.all(14),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.analytics_outlined,
-                          size: 18,
-                          color: AppColors.primary,
-                        ),
-                        const SizedBox(width: 8),
-                        const Expanded(
-                          child: Text(
-                            'KPI Konversi & Status Lokal Admin',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13.5,
-                            ),
-                          ),
-                        ),
-                        StatusBadge(
-                          label:
-                              'Konversi ${Format.percent(kpi.trialToPremiumConversionPercent, decimalDigits: 1)}',
-                          color: kpi.trialToPremiumConversionPercent >= 10
-                              ? AppColors.safe
-                              : AppColors.warning,
-                          softColor: kpi.trialToPremiumConversionPercent >= 10
-                              ? AppColors.safeSoft
-                              : AppColors.warningSoft,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'User: ${kpi.totalUsers} (Gratis: ${kpi.freeUsers}, Trial: ${kpi.trialUsers}, Premium: ${kpi.premiumUsers}) · Target konversi Trial → Premium ≥ 10%.',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
+                    const Icon(Icons.lock_outline_rounded, size: 44, color: AppColors.risk),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Halaman Khusus Admin',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
                       ),
                     ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Halaman ini cuma bisa diakses oleh admin yang terdaftar untuk mengecek antrean bukti transfer dari pengguna.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: AppColors.textSecondary,
+                        height: 1.45,
+                      ),
+                    ),
+                    if (fbUser != null) ...[
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Email: ${fbUser.email}',
+                              style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'ID Akun: ${fbUser.uid}',
+                              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                            ),
+                            const SizedBox(height: 10),
+                            FilledButton.tonalIcon(
+                              onPressed: () async {
+                                await Clipboard.setData(ClipboardData(text: fbUser.uid));
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('ID akun disalin ke clipboard.')),
+                                );
+                              },
+                              icon: const Icon(Icons.copy_rounded, size: 15),
+                              label: const Text('Salin ID Akun'),
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 40),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
-          Expanded(
-            child: TabBarView(
-              controller: _tabs,
-              children: [
-                _SubmissionList(
-                  items: pending,
-                  emptyTitle: 'Tidak ada antrean pending',
-                  emptyMessage:
-                      'Semua bukti pembayaran pengguna sudah diverifikasi.',
-                  onApprove: _approve,
-                  onReject: _reject,
-                ),
-                _SubmissionList(
-                  items: approved,
-                  emptyTitle: 'Belum ada pembayaran disetujui',
-                  emptyMessage: 'Riwayat pengajuan yang disetujui muncul di sini.',
-                ),
-                _SubmissionList(
-                  items: rejected,
-                  emptyTitle: 'Belum ada pengajuan ditolak',
-                  emptyMessage: 'Riwayat pengajuan yang ditolak muncul di sini.',
-                ),
-                _AuditLogList(logs: logs),
-              ],
-            ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SubmissionList extends StatelessWidget {
-  const _SubmissionList({
-    required this.items,
-    required this.emptyTitle,
-    required this.emptyMessage,
-    this.onApprove,
-    this.onReject,
-  });
-
-  final List<PaymentSubmission> items;
-  final String emptyTitle;
-  final String emptyMessage;
-  final ValueChanged<PaymentSubmission>? onApprove;
-  final ValueChanged<PaymentSubmission>? onReject;
-
-  @override
-  Widget build(BuildContext context) {
-    if (items.isEmpty) {
-      return ListView(
-        padding: const EdgeInsets.all(18),
-        children: [
-          EmptyState(
-            title: emptyTitle,
-            message: emptyMessage,
-            icon: Icons.verified_outlined,
-          ),
-        ],
+        ),
       );
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-      itemCount: items.length,
-      itemBuilder: (BuildContext ctx, int idx) {
-        final PaymentSubmission sub = items[idx];
-        final PaymentStatus status = PaymentStatus.fromValue(sub.status);
-        final (Color c, Color soft) = switch (status) {
-          PaymentStatus.approved => (AppColors.safe, AppColors.safeSoft),
-          PaymentStatus.rejected => (AppColors.risk, AppColors.riskSoft),
-          PaymentStatus.pending => (AppColors.warning, AppColors.warningSoft),
-        };
+    final allSubmissions = ref.watch(allSubmissionsProvider);
+    final logs = ref.watch(verificationLogsProvider);
+    final kpi = ref.watch(kpiSummaryProvider);
 
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: AppCard(
+    final pendingList =
+        allSubmissions.where((s) => s.status == PaymentStatus.pending.code).toList();
+    final approvedList =
+        allSubmissions.where((s) => s.status == PaymentStatus.approved.code).toList();
+    final rejectedList =
+        allSubmissions.where((s) => s.status == PaymentStatus.rejected.code).toList();
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        title: const Text('Verifikasi Pembayaran'),
+        leading: IconButton(
+          onPressed: () => context.pop(),
+          icon: const Icon(Icons.arrow_back_rounded),
+        ),
+        actions: [
+          if (cloud.isFirebaseAdmin)
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: FilledButton.tonalIcon(
+                onPressed: _showAddAdminDialog,
+                icon: const Icon(Icons.person_add_outlined, size: 16),
+                label: const Text('Tambah Admin'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                ),
+              ),
+            ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        children: [
+          AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            sub.userName,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 15,
-                            ),
-                          ),
-                          Text(
-                            sub.userEmail,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ],
+                    const Expanded(
+                      child: Text(
+                        'Ringkasan Langganan',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
                     ),
-                    StatusBadge(label: status.label, color: c, softColor: soft),
+                    StatusBadge(
+                      label: cloud.isFirebaseAdmin ? 'Aktif di Cloud' : 'Data Lokal',
+                      color: cloud.isFirebaseAdmin ? AppColors.income : AppColors.primary,
+                      softColor:
+                          cloud.isFirebaseAdmin ? AppColors.incomeSoft : AppColors.primarySoft,
+                    ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                KeyValueRow(
-                  label: '${sub.planLabel} (${sub.paymentMethod})',
-                  value: Format.rupiah(sub.amount),
-                ),
-                Text(
-                  'Diajukan: ${Format.date(sub.submittedAt)} ${Format.time(sub.submittedAt)}',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textTertiary,
-                  ),
-                ),
-                if (sub.note != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    'Catatan: ${sub.note}',
-                    style: const TextStyle(fontSize: 12.5),
-                  ),
-                ],
-                if (sub.rejectionReason != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    'Alasan ditolak: ${sub.rejectionReason}',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      color: AppColors.risk,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
                 const SizedBox(height: 12),
-                ProofImagePreview(
-                  proofDataUrl: sub.proofImageDataUrl,
-                  fileName: sub.proofFileName,
-                  height: 140,
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    TextButton.icon(
-                      onPressed: () => showZoomableProofDialog(
-                        context,
-                        proofDataUrl: sub.proofImageDataUrl,
-                        fileName: sub.proofFileName,
-                        title: 'Bukti Bayar — ${sub.userName}',
-                      ),
-                      icon: const Icon(Icons.zoom_in_rounded, size: 18),
-                      label: const Text('Zoom Bukti'),
-                    ),
-                    const Spacer(),
-                    if (status == PaymentStatus.pending &&
-                        onReject != null &&
-                        onApprove != null) ...[
-                      OutlinedButton(
-                        onPressed: () => onReject!(sub),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.risk,
-                          minimumSize: const Size(0, 40),
+                LayoutBuilder(
+                  builder: (context, c) {
+                    final cols = c.maxWidth >= 520 ? 4 : 2;
+                    final spacing = 10.0;
+                    final w = (c.maxWidth - spacing * (cols - 1)) / cols;
+                    return Wrap(
+                      spacing: spacing,
+                      runSpacing: spacing,
+                      children: [
+                        SizedBox(
+                          width: w,
+                          child: _KpiBox(
+                            label: 'Total Akun',
+                            value: '${kpi.totalUsers}',
+                            bg: AppColors.surfaceContainerLow,
+                            fg: AppColors.textPrimary,
+                          ),
                         ),
-                        child: const Text('Tolak'),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        onPressed: () => onApprove!(sub),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.safe,
-                          minimumSize: const Size(0, 40),
+                        SizedBox(
+                          width: w,
+                          child: _KpiBox(
+                            label: 'Langganan Aktif',
+                            value: '${kpi.premiumUsers}',
+                            bg: AppColors.incomeSoft,
+                            fg: AppColors.income,
+                          ),
                         ),
-                        child: const Text('Setujui & Aktifkan'),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _AuditLogList extends StatelessWidget {
-  const _AuditLogList({required this.logs});
-
-  final List<VerificationAuditLog> logs;
-
-  @override
-  Widget build(BuildContext context) {
-    if (logs.isEmpty) {
-      return ListView(
-        padding: const EdgeInsets.all(18),
-        children: const [
-          EmptyState(
-            title: 'Belum ada log audit',
-            message: 'Setiap keputusan setuju/tolak Admin tercatat di sini.',
-            icon: Icons.history_rounded,
-          ),
-        ],
-      );
-    }
-
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-      itemCount: logs.length,
-      itemBuilder: (BuildContext ctx, int idx) {
-        final VerificationAuditLog log = logs[idx];
-        final bool isApproved = log.action == PaymentStatus.approved.value;
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: AppCard(
-            padding: const EdgeInsets.all(14),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  isApproved ? Icons.check_circle_outline : Icons.cancel_outlined,
-                  color: isApproved ? AppColors.safe : AppColors.risk,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${isApproved ? "Disetujui" : "Ditolak"} — ${log.userName}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14,
+                        SizedBox(
+                          width: w,
+                          child: _KpiBox(
+                            label: 'Menunggu Dicek',
+                            value: '${kpi.pendingSubmissions}',
+                            bg: AppColors.warningSoft,
+                            fg: AppColors.warning,
+                          ),
                         ),
-                      ),
-                      if (log.reason != null) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          log.reason!,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: AppColors.textSecondary,
+                        SizedBox(
+                          width: w,
+                          child: _KpiBox(
+                            label: 'Lanjut Langganan',
+                            value: Format.percent(kpi.trialToPremiumConversionPercent, 1),
+                            bg: AppColors.primarySoft,
+                            fg: AppColors.primary,
                           ),
                         ),
                       ],
-                      const SizedBox(height: 4),
-                      Text(
-                        '${log.adminLabel} · ${Format.date(log.createdAt)} ${Format.time(log.createdAt)}',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: AppColors.textTertiary,
-                        ),
-                      ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
               ],
             ),
           ),
-        );
-      },
+          const SizedBox(height: 14),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final item in [
+                  (_AdminTab.pending, 'Antrean (${pendingList.length})'),
+                  (_AdminTab.approved, 'Disetujui (${approvedList.length})'),
+                  (_AdminTab.rejected, 'Ditolak (${rejectedList.length})'),
+                  (_AdminTab.logs, 'Riwayat (${logs.length})'),
+                ]) ...[
+                  ChoiceChip(
+                    label: Text(item.$2),
+                    selected: _tab == item.$1,
+                    onSelected: (_) => setState(() => _tab = item.$1),
+                    selectedColor: AppColors.primarySoft,
+                    labelStyle: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: _tab == item.$1 ? AppColors.primary : AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (_tab == _AdminTab.pending)
+            _buildSubmissionList(pendingList, 'Belum ada bukti bayar yang masuk.')
+          else if (_tab == _AdminTab.approved)
+            _buildSubmissionList(approvedList, 'Belum ada pengajuan yang disetujui.')
+          else if (_tab == _AdminTab.rejected)
+            _buildSubmissionList(rejectedList, 'Belum ada pengajuan yang ditolak.')
+          else
+            AppCard(
+              child: logs.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 20),
+                      child: Center(
+                        child: Text(
+                          'Belum ada riwayat pengecekan.',
+                          style: TextStyle(fontSize: 13.5, color: AppColors.textTertiary),
+                        ),
+                      ),
+                    )
+                  : Column(
+                      children: [
+                        for (var i = 0; i < logs.length; i++) ...[
+                          if (i > 0) const Divider(height: 16),
+                          Builder(
+                            builder: (context) {
+                              final log = logs[i];
+                              final status = PaymentStatus.fromCode(log.action);
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        log.userName,
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.textPrimary,
+                                        ),
+                                      ),
+                                      StatusBadge(
+                                        label: status.label,
+                                        color: status == PaymentStatus.approved
+                                            ? AppColors.income
+                                            : AppColors.risk,
+                                        softColor: status == PaymentStatus.approved
+                                            ? AppColors.incomeSoft
+                                            : AppColors.riskSoft,
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    log.reason ?? '-',
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${log.adminLabel} · ${Format.date(log.createdAt)} ${Format.time(log.createdAt)}',
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppColors.textTertiary,
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
+            ),
+        ],
+      ),
     );
   }
 }
+
+class _KpiBox extends StatelessWidget {
+  const _KpiBox({
+    required this.label,
+    required this.value,
+    required this.bg,
+    required this.fg,
+  });
+
+  final String label;
+  final String value;
+  final Color bg;
+  final Color fg;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        children: [
+          Text(
+            label,
+            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: fg.withAlpha(210)),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 3),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: fg,
+              fontFeatures: AppTheme.tabularFigures,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+

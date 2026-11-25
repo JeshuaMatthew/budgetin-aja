@@ -1,9 +1,7 @@
-import 'dart:math' as math;
-
 enum HealthStatus {
   safe('Aman'),
-  attention('Perlu Perhatian'),
-  risk('Berisiko');
+  attention('Hati-hati'),
+  risk('Rawan Tipis');
 
   const HealthStatus(this.label);
   final String label;
@@ -15,7 +13,7 @@ class ForecastResult {
     required this.remainingDays,
     required this.projectedEndBalance,
     required this.willRunOut,
-    required this.runOutDate,
+    this.runOutDate,
     required this.suggestedReduction,
     required this.status,
   });
@@ -39,19 +37,17 @@ class ForecastCalculator {
     required int monthIncome,
     required double budgetUsage,
   }) {
-    final int daysInMonth = DateTime(now.year, now.month + 1, 0).day;
-    final int remainingDays = math.max(1, daysInMonth - now.day + 1);
-    final int elapsedDays = math.max(1, now.day);
+    final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
+    final remainingDays = (daysInMonth - now.day + 1).clamp(1, 31);
+    final elapsedDays = now.day.clamp(1, 31);
 
-    final int dailyLimit =
-        balance <= 0 ? 0 : (balance / remainingDays).floor();
-    final double avgDailyBurn = monthExpense / elapsedDays;
-    final int projectedEndBalance =
-        (balance - avgDailyBurn * (remainingDays - 1)).round();
+    final dailyLimit = balance <= 0 ? 0 : (balance ~/ remainingDays);
+    final avgDailyBurn = monthExpense / elapsedDays;
+    final projectedEndBalance = (balance - avgDailyBurn * (remainingDays - 1)).round();
 
-    bool willRunOut = false;
+    var willRunOut = false;
     DateTime? runOutDate;
-    int suggestedReduction = 0;
+    var suggestedReduction = 0;
 
     if (balance <= 0) {
       willRunOut = true;
@@ -59,13 +55,12 @@ class ForecastCalculator {
       suggestedReduction = avgDailyBurn.round();
     } else if (projectedEndBalance < 0 && avgDailyBurn > 0) {
       willRunOut = true;
-      final int daysUntilEmpty = math.max(1, (balance / avgDailyBurn).floor());
-      runOutDate = DateTime(now.year, now.month, now.day)
-          .add(Duration(days: daysUntilEmpty));
-      suggestedReduction = math.max(0, (avgDailyBurn - dailyLimit).ceil());
+      final daysUntilEmpty = (balance ~/ avgDailyBurn).clamp(1, 365);
+      runOutDate = DateTime(now.year, now.month, now.day + daysUntilEmpty);
+      suggestedReduction = (avgDailyBurn - dailyLimit).ceil().clamp(0, 1 << 30);
     }
 
-    HealthStatus status = HealthStatus.safe;
+    var status = HealthStatus.safe;
     if (balance <= 0 || willRunOut || budgetUsage >= 100) {
       status = HealthStatus.risk;
     } else if (budgetUsage >= 80 ||

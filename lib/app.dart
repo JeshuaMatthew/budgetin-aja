@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import 'core/theme/app_colors.dart';
+import 'core/theme/app_theme.dart';
+import 'core/widgets/expressive_shapes.dart';
+import 'data/app_database.dart';
 import 'data/providers.dart';
 import 'features/accounts/accounts_screen.dart';
 import 'features/admin/admin_screen.dart';
@@ -16,287 +17,371 @@ import 'features/profile/profile_screen.dart';
 import 'features/subscription/subscription_screen.dart';
 import 'features/sync/sync_hub_screen.dart';
 import 'features/transactions/transactions_screen.dart';
-import 'state/notification_providers.dart';
 
-final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
-
-final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
-  final GoRouter router = GoRouter(
-    navigatorKey: rootNavigatorKey,
-    initialLocation: '/splash',
-    routes: <RouteBase>[
-      GoRoute(
-        path: '/splash',
-        builder: (BuildContext context, GoRouterState state) =>
-            const SplashScreen(),
-      ),
-      GoRoute(
-        path: '/auth',
-        builder: (BuildContext context, GoRouterState state) =>
-            const AuthScreen(),
-      ),
-      GoRoute(
-        path: '/onboarding',
-        builder: (BuildContext context, GoRouterState state) =>
-            const OnboardingScreen(),
-      ),
-      GoRoute(
-        path: '/sync',
-        parentNavigatorKey: rootNavigatorKey,
-        builder: (BuildContext context, GoRouterState state) =>
-            const SyncHubScreen(),
-      ),
-      GoRoute(
-        path: '/subscription',
-        parentNavigatorKey: rootNavigatorKey,
-        builder: (BuildContext context, GoRouterState state) =>
-            const SubscriptionScreen(),
-      ),
-      GoRoute(
-        path: '/admin',
-        parentNavigatorKey: rootNavigatorKey,
-        builder: (BuildContext context, GoRouterState state) =>
-            const AdminScreen(),
-      ),
-      StatefulShellRoute.indexedStack(
-        builder: (BuildContext context, GoRouterState state,
-            StatefulNavigationShell shell) {
-          return AppShell(shell: shell);
-        },
-        branches: <StatefulShellBranch>[
-          StatefulShellBranch(
-            routes: <RouteBase>[
-              GoRoute(
-                path: '/home',
-                builder: (BuildContext context, GoRouterState state) =>
-                    const DashboardScreen(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: <RouteBase>[
-              GoRoute(
-                path: '/transactions',
-                builder: (BuildContext context, GoRouterState state) =>
-                    const TransactionsScreen(),
-                routes: <RouteBase>[
-                  GoRoute(
-                    path: 'accounts',
-                    builder: (BuildContext context, GoRouterState state) =>
-                        const AccountsScreen(),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: <RouteBase>[
-              GoRoute(
-                path: '/budget',
-                builder: (BuildContext context, GoRouterState state) =>
-                    const BudgetScreen(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: <RouteBase>[
-              GoRoute(
-                path: '/analytics',
-                builder: (BuildContext context, GoRouterState state) =>
-                    const AnalyticsScreen(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: <RouteBase>[
-              GoRoute(
-                path: '/profile',
-                builder: (BuildContext context, GoRouterState state) =>
-                    const ProfileScreen(),
-              ),
-            ],
-          ),
-        ],
-      ),
-    ],
-    redirect: (BuildContext context, GoRouterState state) {
-      final int? userId = ref.read(currentUserProvider);
-      final String loc = state.matchedLocation;
-      final bool isAuthFlow = loc == '/splash' || loc == '/auth';
-
-      if (userId == null) {
-        return isAuthFlow ? null : '/auth';
-      }
-      if (isAuthFlow) return '/home';
-      return null;
-    },
-  );
-  ref.onDispose(router.dispose);
-  return router;
-});
-
-class SplashScreen extends ConsumerStatefulWidget {
-  const SplashScreen({super.key});
-
-  @override
-  ConsumerState<SplashScreen> createState() => _SplashScreenState();
+class _RouterNotifier extends ChangeNotifier {
+  void ping() => notifyListeners();
 }
 
-class _SplashScreenState extends ConsumerState<SplashScreen> {
+class BudgetinAjaApp extends ConsumerStatefulWidget {
+  const BudgetinAjaApp({super.key});
+
+  @override
+  ConsumerState<BudgetinAjaApp> createState() => _BudgetinAjaAppState();
+}
+
+class _BudgetinAjaAppState extends ConsumerState<BudgetinAjaApp> {
+  bool _ready = false;
+  late final _RouterNotifier _routerNotifier;
+  late final GoRouter _router;
+
   @override
   void initState() {
     super.initState();
-    Future<void>.delayed(const Duration(milliseconds: 600), _resolve);
+    _routerNotifier = _RouterNotifier();
+    _router = GoRouter(
+      initialLocation: '/home',
+      refreshListenable: _routerNotifier,
+      redirect: (context, state) {
+        final userId = ref.read(currentUserIdProvider);
+        final user = ref.read(currentUserProvider);
+        final loc = state.matchedLocation;
+
+        if (userId == null || user == null) {
+          return loc == '/auth' ? null : '/auth';
+        }
+        if (!user.onboarded) {
+          return loc == '/onboarding' ? null : '/onboarding';
+        }
+        if (loc == '/auth' || loc == '/onboarding' || loc == '/') {
+          return '/home';
+        }
+        return null;
+      },
+      routes: [
+        GoRoute(
+          path: '/auth',
+          builder: (_, __) => const AuthScreen(),
+        ),
+        GoRoute(
+          path: '/onboarding',
+          builder: (_, __) => const OnboardingScreen(),
+        ),
+        ShellRoute(
+          builder: (context, state, child) => _AppShell(
+            location: state.matchedLocation,
+            child: child,
+          ),
+          routes: [
+            GoRoute(
+              path: '/home',
+              pageBuilder: (_, __) => const NoTransitionPage(child: DashboardScreen()),
+            ),
+            GoRoute(
+              path: '/transactions',
+              pageBuilder: (_, __) => const NoTransitionPage(child: TransactionsScreen()),
+            ),
+            GoRoute(
+              path: '/budget',
+              pageBuilder: (_, __) => const NoTransitionPage(child: BudgetScreen()),
+            ),
+            GoRoute(
+              path: '/analytics',
+              pageBuilder: (_, __) => const NoTransitionPage(child: AnalyticsScreen()),
+            ),
+            GoRoute(
+              path: '/profile',
+              pageBuilder: (_, __) => const NoTransitionPage(child: ProfileScreen()),
+            ),
+          ],
+        ),
+        GoRoute(
+          path: '/transactions/accounts',
+          builder: (_, __) => const _WidePageWrapper(child: AccountsScreen()),
+        ),
+        GoRoute(
+          path: '/sync',
+          builder: (_, __) => const _WidePageWrapper(child: SyncHubScreen()),
+        ),
+        GoRoute(
+          path: '/subscription',
+          builder: (_, __) => const _WidePageWrapper(child: SubscriptionScreen()),
+        ),
+        GoRoute(
+          path: '/admin',
+          builder: (_, __) => const _WidePageWrapper(child: AdminScreen()),
+        ),
+      ],
+    );
+    _bootstrap();
   }
 
-  Future<void> _resolve() async {
-    if (!mounted) return;
-    final int? userId = ref.read(currentUserProvider);
-    if (userId == null) {
-      int? restored =
-          await ref.read(authRepositoryProvider).restoreSession();
-      if (restored == null && Uri.base.queryParameters['autostart'] == '1') {
-        try {
-          final user = await ref.read(authRepositoryProvider).login(
-                email: 'demo@kampus.ac.id',
-                password: 'demo123',
-              );
-          restored = user.id;
-        } catch (_) {
-          // fall back to auth screen
-        }
-      }
-      if (!mounted) return;
-      if (restored != null) {
-        ref.read(currentUserProvider.notifier).setId(restored);
-      } else {
-        context.go('/auth');
-        return;
-      }
+  Future<void> _bootstrap() async {
+    await AppDatabase.instance.ensureInitialized();
+    await ref.read(firebaseSyncProvider.notifier).initialize();
+
+    final authRepo = ref.read(authRepoProvider);
+    var userId = ref.read(currentUserIdProvider);
+    userId ??= await authRepo.restoreSession();
+
+    if (userId == null && Uri.base.queryParameters['autostart'] == '1') {
+      try {
+        final demo = await authRepo.login(
+          email: 'demo@kampus.ac.id',
+          password: 'demo123',
+        );
+        userId = demo.id;
+      } catch (_) {}
     }
-    await ref.read(notificationControllerProvider).syncForCurrentUser();
-    final bool onboarded = await ref
-        .read(profileRepositoryProvider)
-        .userById(ref.read(currentUserProvider)!)
-        .then((u) => u.onboarded);
+
     if (!mounted) return;
-    context.go(onboarded ? '/home' : '/onboarding');
+    ref.read(currentUserIdProvider.notifier).state = userId;
+    setState(() => _ready = true);
+  }
+
+  @override
+  void dispose() {
+    _router.dispose();
+    _routerNotifier.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
-      backgroundColor: AppColors.background,
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _LogoMark(),
-            SizedBox(height: 18),
-            Text(
-              'Budgetin Aja',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary,
-              ),
+    ref.listen<int?>(currentUserIdProvider, (_, __) => _routerNotifier.ping());
+    ref.listen<AppUser?>(currentUserProvider, (_, __) => _routerNotifier.ping());
+
+    if (!_ready) {
+      return MaterialApp(
+        title: 'Budgetin Aja',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          backgroundColor: AppColors.background,
+          body: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 68,
+                  height: 68,
+                  child: Material(
+                    color: Colors.transparent,
+                    shape: ScallopedShapeBorder(lobes: 8, depth: 0.095),
+                    clipBehavior: Clip.antiAlias,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [AppColors.primary, AppColors.tertiary],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.account_balance_wallet_outlined,
+                        color: Colors.white,
+                        size: 30,
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(height: 16),
+                Text(
+                  'Budgetin Aja',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                SizedBox(height: 16),
+                ExpressiveLoadingIndicator(size: 52),
+              ],
             ),
-            SizedBox(height: 6),
-            Text(
-              'Catat · Pahami · Atur · Evaluasi',
-              style: TextStyle(color: AppColors.textSecondary),
-            ),
-          ],
+          ),
         ),
-      ),
+      );
+    }
+
+    return MaterialApp.router(
+      title: 'Budgetin Aja',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light(),
+      routerConfig: _router,
     );
   }
 }
 
-class _LogoMark extends StatelessWidget {
-  const _LogoMark();
+class _WidePageWrapper extends StatelessWidget {
+  const _WidePageWrapper({required this.child});
+
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 76,
-      height: 76,
-      decoration: BoxDecoration(
-        color: AppColors.primary,
-        borderRadius: BorderRadius.circular(22),
+      color: AppColors.background,
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 960),
+        child: child,
       ),
-      child: const Icon(Icons.savings_rounded, color: Colors.white, size: 40),
     );
   }
 }
 
-class AppShell extends StatelessWidget {
-  const AppShell({super.key, required this.shell});
+class _AppShell extends StatelessWidget {
+  const _AppShell({required this.location, required this.child});
 
-  final StatefulNavigationShell shell;
+  final String location;
+  final Widget child;
+
+  static const List<({String path, String label, IconData icon, IconData activeIcon})> _tabs = [
+    (
+      path: '/home',
+      label: 'Beranda',
+      icon: Icons.home_outlined,
+      activeIcon: Icons.home_rounded,
+    ),
+    (
+      path: '/transactions',
+      label: 'Transaksi',
+      icon: Icons.receipt_long_outlined,
+      activeIcon: Icons.receipt_long_rounded,
+    ),
+    (
+      path: '/budget',
+      label: 'Budget',
+      icon: Icons.pie_chart_outline,
+      activeIcon: Icons.pie_chart_rounded,
+    ),
+    (
+      path: '/analytics',
+      label: 'Laporan',
+      icon: Icons.bar_chart_outlined,
+      activeIcon: Icons.bar_chart_rounded,
+    ),
+    (
+      path: '/profile',
+      label: 'Profil',
+      icon: Icons.person_outline,
+      activeIcon: Icons.person_rounded,
+    ),
+  ];
+
+  int get _selectedIndex {
+    final idx = _tabs.indexWhere((t) => location.startsWith(t.path));
+    return idx >= 0 ? idx : 0;
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 300),
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeInCubic,
-        transitionBuilder: (Widget child, Animation<double> animation) {
-          final Animation<Offset> slideIn = Tween<Offset>(
-            begin: const Offset(0.0, 0.03),
-            end: Offset.zero,
-          ).animate(animation);
+    final isWide = MediaQuery.of(context).size.width >= 768;
 
-          return FadeTransition(
-            opacity: animation,
-            child: SlideTransition(
-              position: slideIn,
-              child: child,
+    if (isWide) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        body: Row(
+          children: [
+            NavigationRail(
+              selectedIndex: _selectedIndex,
+              onDestinationSelected: (idx) => context.go(_tabs[idx].path),
+              extended: MediaQuery.of(context).size.width >= 1080,
+              backgroundColor: AppColors.surface,
+              indicatorColor: AppColors.primarySoft,
+              leading: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Material(
+                        color: Colors.transparent,
+                        shape: const ScallopedShapeBorder(lobes: 8, depth: 0.095),
+                        clipBehavior: Clip.antiAlias,
+                        child: Ink(
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [AppColors.primary, AppColors.tertiary],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.account_balance_wallet_outlined,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (MediaQuery.of(context).size.width >= 1080) ...[
+                      const SizedBox(width: 10),
+                      const Text(
+                        'Budgetin Aja',
+                        style: TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              destinations: _tabs
+                  .map(
+                    (t) => NavigationRailDestination(
+                      icon: Icon(t.icon),
+                      selectedIcon: Icon(t.activeIcon),
+                      label: Text(t.label),
+                    ),
+                  )
+                  .toList(),
             ),
-          );
-        },
-        child: SizedBox.expand(
-          key: ValueKey<int>(shell.currentIndex),
-          child: shell,
+            const VerticalDivider(width: 1),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 960),
+                  child: child,
+                ),
+              ),
+            ),
+          ],
         ),
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: shell.currentIndex,
-        onDestinationSelected: (int i) {
-          HapticFeedback.lightImpact();
-          shell.goBranch(
-            i,
-            initialLocation: i == shell.currentIndex,
-          );
-        },
-        destinations: const <NavigationDestination>[
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home_rounded),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.swap_vert_outlined),
-            selectedIcon: Icon(Icons.swap_vert_rounded),
-            label: 'Transaksi',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.pie_chart_outline),
-            selectedIcon: Icon(Icons.pie_chart_rounded),
-            label: 'Budget',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.insights_outlined),
-            selectedIcon: Icon(Icons.insights_rounded),
-            label: 'Analytics',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person_rounded),
-            label: 'Profil',
-          ),
-        ],
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: child,
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: AppColors.surface,
+          boxShadow: [
+            BoxShadow(
+              color: Color(0x0A0F172A),
+              blurRadius: 16,
+              offset: Offset(0, -4),
+            ),
+          ],
+        ),
+        child: NavigationBar(
+          selectedIndex: _selectedIndex,
+          onDestinationSelected: (idx) => context.go(_tabs[idx].path),
+          destinations: _tabs
+              .map(
+                (t) => NavigationDestination(
+                  icon: Icon(t.icon),
+                  selectedIcon: Icon(t.activeIcon, color: AppColors.primary),
+                  label: t.label,
+                ),
+              )
+              .toList(),
+        ),
       ),
     );
   }

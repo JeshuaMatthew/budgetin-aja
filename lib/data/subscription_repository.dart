@@ -1,19 +1,23 @@
 import 'app_database.dart';
 
+const int kFreeDailyAiQuota = 5;
+const int kPremiumDailyAiQuota = 50;
+const int kTrialDays = 7;
+
 class QuotaConsumeResult {
   const QuotaConsumeResult({
     required this.allowed,
     required this.usedToday,
     required this.limit,
     required this.isPremium,
+    required this.remaining,
   });
 
   final bool allowed;
   final int usedToday;
   final int limit;
   final bool isPremium;
-
-  int get remaining => (limit - usedToday).clamp(0, limit);
+  final int remaining;
 }
 
 class SubscriptionKpiSummary {
@@ -45,165 +49,142 @@ class SubscriptionRepository {
 
   final AppDatabase _db;
 
-  static const int freeDailyAiQuota = 5;
-  static const int premiumDailyAiQuota = 50;
-  static const int trialDays = 7;
-
   static String dateKey(DateTime dt) {
-    final String y = dt.year.toString().padLeft(4, '0');
-    final String m = dt.month.toString().padLeft(2, '0');
-    final String d = dt.day.toString().padLeft(2, '0');
+    final y = dt.year.toString().padLeft(4, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
     return '$y-$m-$d';
   }
 
-  static bool isPremiumActive(User u, {DateTime? now}) {
-    final DateTime ref = now ?? DateTime.now();
-    return u.premiumExpiresAt != null && u.premiumExpiresAt!.isAfter(ref);
+  static bool isPremiumActive(AppUser u, [DateTime? now]) {
+    final exp = u.premiumExpiresAt;
+    if (exp == null) return false;
+    return exp.isAfter(now ?? DateTime.now());
   }
 
-  static bool isTrialActive(User u, {DateTime? now}) {
-    final DateTime ref = now ?? DateTime.now();
-    if (u.trialStartedAt == null) return false;
-    final DateTime expiry = u.trialStartedAt!.add(const Duration(days: trialDays));
-    return ref.isBefore(expiry);
+  static bool isTrialActive(AppUser u, [DateTime? now]) {
+    final start = u.trialStartedAt;
+    if (start == null) return false;
+    final expiry = start.add(const Duration(days: kTrialDays));
+    return (now ?? DateTime.now()).isBefore(expiry);
   }
 
-  static int trialDaysRemaining(User u, {DateTime? now}) {
-    final DateTime ref = now ?? DateTime.now();
-    if (u.trialStartedAt == null) return 0;
-    final DateTime expiry = u.trialStartedAt!.add(const Duration(days: trialDays));
+  static int trialDaysRemaining(AppUser u, [DateTime? now]) {
+    final start = u.trialStartedAt;
+    if (start == null) return 0;
+    final ref = now ?? DateTime.now();
+    final expiry = start.add(const Duration(days: kTrialDays));
     if (!ref.isBefore(expiry)) return 0;
-    final int hours = expiry.difference(ref).inHours;
-    return (hours / 24).ceil().clamp(1, trialDays);
+    final hours = expiry.difference(ref).inHours;
+    return (hours / 24).ceil().clamp(1, kTrialDays);
   }
 
-  static SubscriptionTier effectiveTier(User u, {DateTime? now}) {
-    final DateTime ref = now ?? DateTime.now();
-    if (isPremiumActive(u, now: ref)) return SubscriptionTier.premium;
-    final SubscriptionTier stored =
-        SubscriptionTier.fromValue(u.subscriptionTier);
-    if (stored == SubscriptionTier.pending) return SubscriptionTier.pending;
-    if (stored == SubscriptionTier.rejected) return SubscriptionTier.rejected;
-    if (isTrialActive(u, now: ref)) return SubscriptionTier.trial;
+  static SubscriptionTier effectiveTier(AppUser u, [DateTime? now]) {
+    if (isPremiumActive(u, now)) return SubscriptionTier.premium;
+    if (u.subscriptionTier == SubscriptionTier.pending.code) return SubscriptionTier.pending;
+    if (u.subscriptionTier == SubscriptionTier.rejected.code) return SubscriptionTier.rejected;
+    if (isTrialActive(u, now)) return SubscriptionTier.trial;
     return SubscriptionTier.free;
   }
 
-  static bool hasPremiumAccess(User u, {DateTime? now}) {
-    final DateTime ref = now ?? DateTime.now();
-    return isPremiumActive(u, now: ref) || isTrialActive(u, now: ref);
+  static bool hasPremiumAccess(AppUser u, [DateTime? now]) {
+    return isPremiumActive(u, now) || isTrialActive(u, now);
   }
 
-  static int dailyQuotaLimit(User u, {DateTime? now}) {
-    return hasPremiumAccess(u, now: now)
-        ? premiumDailyAiQuota
-        : freeDailyAiQuota;
+  static int dailyQuotaLimit(AppUser u, [DateTime? now]) {
+    return hasPremiumAccess(u, now) ? kPremiumDailyAiQuota : kFreeDailyAiQuota;
   }
 
-  static int usedQuotaToday(User u, {DateTime? now}) {
-    final DateTime ref = now ?? DateTime.now();
-    if (u.aiQuotaDateKey != dateKey(ref)) return 0;
+  static int usedQuotaToday(AppUser u, [DateTime? now]) {
+    if (u.aiQuotaDateKey != dateKey(now ?? DateTime.now())) return 0;
     return u.aiQuotaUsedToday;
   }
 
-  static int remainingQuotaToday(User u, {DateTime? now}) {
-    final int limit = dailyQuotaLimit(u, now: now);
-    final int used = usedQuotaToday(u, now: now);
+  static int remainingQuotaToday(AppUser u, [DateTime? now]) {
+    final limit = dailyQuotaLimit(u, now);
+    final used = usedQuotaToday(u, now);
     return (limit - used).clamp(0, limit);
   }
 
-  Future<void> acceptPrivacyConsent(int userId) async {
-    await _db.ensureInitialized();
-    final int idx = _db.users.indexWhere((User u) => u.id == userId);
+  void acceptPrivacyConsent(int userId) {
+    final idx = _db.users.indexWhere((u) => u.id == userId);
     if (idx == -1) return;
     _db.users[idx] = _db.users[idx].copyWith(privacyConsentAccepted: true);
-    await _db.persist();
+    _db.persist();
   }
 
-  Future<QuotaConsumeResult> consumeAiQuota(
-    int userId, {
-    DateTime? now,
-  }) async {
-    await _db.ensureInitialized();
-    final DateTime ref = now ?? DateTime.now();
-    final int idx = _db.users.indexWhere((User u) => u.id == userId);
-    if (idx == -1) {
-      throw StateError('User $userId not found');
-    }
-    final User user = _db.users[idx];
-    final bool isPrem = hasPremiumAccess(user, now: ref);
-    final int limit = dailyQuotaLimit(user, now: ref);
-    final String key = dateKey(ref);
-    final int currentUsed =
-        user.aiQuotaDateKey == key ? user.aiQuotaUsedToday : 0;
+  QuotaConsumeResult consumeAiQuota(int userId, [DateTime? now]) {
+    final ref = now ?? DateTime.now();
+    final idx = _db.users.indexWhere((u) => u.id == userId);
+    if (idx == -1) throw Exception('User $userId tidak ditemukan');
+    final user = _db.users[idx];
+    final isPremium = hasPremiumAccess(user, ref);
+    final limit = dailyQuotaLimit(user, ref);
+    final key = dateKey(ref);
+    final currentUsed = user.aiQuotaDateKey == key ? user.aiQuotaUsedToday : 0;
 
     if (currentUsed >= limit) {
       return QuotaConsumeResult(
         allowed: false,
         usedToday: currentUsed,
         limit: limit,
-        isPremium: isPrem,
+        isPremium: isPremium,
+        remaining: 0,
       );
     }
 
-    final int nextUsed = currentUsed + 1;
+    final nextUsed = currentUsed + 1;
     _db.users[idx] = user.copyWith(
       aiQuotaUsedToday: nextUsed,
       aiQuotaDateKey: key,
     );
-    await _db.persist();
+    _db.persist();
 
     return QuotaConsumeResult(
       allowed: true,
       usedToday: nextUsed,
       limit: limit,
-      isPremium: isPrem,
+      isPremium: isPremium,
+      remaining: (limit - nextUsed).clamp(0, limit),
     );
   }
 
-  Future<void> activateFreeTrial(int userId, {DateTime? now}) async {
-    await _db.ensureInitialized();
-    final DateTime ref = now ?? DateTime.now();
-    final int idx = _db.users.indexWhere((User u) => u.id == userId);
-    if (idx == -1) {
-      throw StateError('User $userId not found');
-    }
-    final User user = _db.users[idx];
+  void activateFreeTrial(int userId, [DateTime? now]) {
+    final ref = now ?? DateTime.now();
+    final idx = _db.users.indexWhere((u) => u.id == userId);
+    if (idx == -1) throw Exception('User $userId tidak ditemukan');
+    final user = _db.users[idx];
     if (user.trialUsed) {
-      throw StateError(
-        'Uji coba gratis 7 hari hanya dapat diaktifkan 1 kali per akun.',
-      );
+      throw Exception('Uji coba gratis 7 hari hanya dapat diaktifkan 1 kali per akun.');
     }
-    if (isPremiumActive(user, now: ref)) {
-      throw StateError('Akun kamu sudah berstatus Premium aktif.');
+    if (isPremiumActive(user, ref)) {
+      throw Exception('Akun kamu sudah berstatus Premium aktif.');
     }
-
     _db.users[idx] = user.copyWith(
       trialUsed: true,
       trialStartedAt: ref,
-      subscriptionTier: SubscriptionTier.trial.value,
+      subscriptionTier: SubscriptionTier.trial.code,
       clearRejectionReason: true,
     );
-    await _db.persist();
+    _db.persist();
   }
 
-  Future<PaymentSubmission> submitPaymentProof({
+  PaymentSubmissionModel submitPaymentProof({
     required int userId,
-    required SubscriptionPlan plan,
+    required SubscriptionPlanInfo plan,
     required String paymentMethod,
     required String proofImageDataUrl,
     required String proofFileName,
     String? note,
     DateTime? now,
-  }) async {
-    await _db.ensureInitialized();
-    final DateTime ref = now ?? DateTime.now();
-    final int idx = _db.users.indexWhere((User u) => u.id == userId);
-    if (idx == -1) {
-      throw StateError('User $userId not found');
-    }
-    final User user = _db.users[idx];
+  }) {
+    final ref = now ?? DateTime.now();
+    final idx = _db.users.indexWhere((u) => u.id == userId);
+    if (idx == -1) throw Exception('User $userId tidak ditemukan');
+    final user = _db.users[idx];
 
-    final PaymentSubmission submission = PaymentSubmission(
+    final cleanNote = note?.trim();
+    final sub = PaymentSubmissionModel(
       id: _db.nextId('paymentSubmissions'),
       userId: user.id,
       userName: user.name,
@@ -214,200 +195,152 @@ class SubscriptionRepository {
       paymentMethod: paymentMethod.trim(),
       proofImageDataUrl: proofImageDataUrl,
       proofFileName: proofFileName,
-      note: (note == null || note.trim().isEmpty) ? null : note.trim(),
-      status: PaymentStatus.pending.value,
+      note: (cleanNote != null && cleanNote.isNotEmpty) ? cleanNote : null,
+      status: PaymentStatus.pending.code,
       submittedAt: ref,
     );
 
-    _db.paymentSubmissions.insert(0, submission);
+    _db.paymentSubmissions.insert(0, sub);
     _db.users[idx] = user.copyWith(
-      subscriptionTier: SubscriptionTier.pending.value,
+      subscriptionTier: SubscriptionTier.pending.code,
       clearRejectionReason: true,
     );
-    await _db.persist();
-    return submission;
+    _db.persist();
+    return sub;
   }
 
-  Future<void> approveSubmission(
+  void approveSubmission(
     int submissionId, {
     String adminLabel = 'Admin Keuangan (Lokal)',
     DateTime? now,
-  }) async {
-    await _db.ensureInitialized();
-    final DateTime ref = now ?? DateTime.now();
-    final int sIdx = _db.paymentSubmissions
-        .indexWhere((PaymentSubmission s) => s.id == submissionId);
+  }) {
+    final ref = now ?? DateTime.now();
+    final sIdx = _db.paymentSubmissions.indexWhere((s) => s.id == submissionId);
     if (sIdx == -1) return;
-
-    final PaymentSubmission sub = _db.paymentSubmissions[sIdx];
-    final SubscriptionPlan plan = SubscriptionPlan.fromId(sub.planId);
+    final sub = _db.paymentSubmissions[sIdx];
+    final plan = SubscriptionPlanInfo.byId(sub.planId);
 
     _db.paymentSubmissions[sIdx] = sub.copyWith(
-      status: PaymentStatus.approved.value,
+      status: PaymentStatus.approved.code,
       clearRejectionReason: true,
       reviewedAt: ref,
       reviewedBy: adminLabel,
     );
 
-    final int uIdx = _db.users.indexWhere((User u) => u.id == sub.userId);
+    final uIdx = _db.users.indexWhere((u) => u.id == sub.userId);
     if (uIdx != -1) {
-      final User user = _db.users[uIdx];
-      final DateTime baseExpiry =
-          (user.premiumExpiresAt != null && user.premiumExpiresAt!.isAfter(ref))
-              ? user.premiumExpiresAt!
-              : ref;
+      final user = _db.users[uIdx];
+      final base = (user.premiumExpiresAt != null && user.premiumExpiresAt!.isAfter(ref))
+          ? user.premiumExpiresAt!
+          : ref;
       _db.users[uIdx] = user.copyWith(
-        subscriptionTier: SubscriptionTier.premium.value,
-        premiumExpiresAt: baseExpiry.add(Duration(days: plan.durationDays)),
+        subscriptionTier: SubscriptionTier.premium.code,
+        premiumExpiresAt: base.add(Duration(days: plan.durationDays)),
         clearRejectionReason: true,
       );
     }
 
     _db.verificationLogs.insert(
       0,
-      VerificationAuditLog(
+      VerificationAuditLogModel(
         id: _db.nextId('verificationLogs'),
         submissionId: sub.id,
         userId: sub.userId,
         userName: sub.userName,
-        action: PaymentStatus.approved.value,
+        action: PaymentStatus.approved.code,
         adminLabel: adminLabel,
         reason: 'Aktivasi ${sub.planLabel} (${sub.paymentMethod})',
         createdAt: ref,
       ),
     );
-    await _db.persist();
+    _db.persist();
   }
 
-  Future<void> rejectSubmission(
-    int submissionId, {
-    required String reason,
+  void rejectSubmission(
+    int submissionId,
+    String reason, {
     String adminLabel = 'Admin Keuangan (Lokal)',
     DateTime? now,
-  }) async {
-    await _db.ensureInitialized();
-    final DateTime ref = now ?? DateTime.now();
-    final int sIdx = _db.paymentSubmissions
-        .indexWhere((PaymentSubmission s) => s.id == submissionId);
+  }) {
+    final ref = now ?? DateTime.now();
+    final sIdx = _db.paymentSubmissions.indexWhere((s) => s.id == submissionId);
     if (sIdx == -1) return;
-
-    final PaymentSubmission sub = _db.paymentSubmissions[sIdx];
-    final String cleanReason = reason.trim().isEmpty
+    final sub = _db.paymentSubmissions[sIdx];
+    final cleanReason = reason.trim().isEmpty
         ? 'Bukti pembayaran tidak jelas atau nominal tidak sesuai.'
         : reason.trim();
 
     _db.paymentSubmissions[sIdx] = sub.copyWith(
-      status: PaymentStatus.rejected.value,
+      status: PaymentStatus.rejected.code,
       rejectionReason: cleanReason,
       reviewedAt: ref,
       reviewedBy: adminLabel,
     );
 
-    final int uIdx = _db.users.indexWhere((User u) => u.id == sub.userId);
+    final uIdx = _db.users.indexWhere((u) => u.id == sub.userId);
     if (uIdx != -1) {
-      final User user = _db.users[uIdx];
+      final user = _db.users[uIdx];
       _db.users[uIdx] = user.copyWith(
-        subscriptionTier: isPremiumActive(user, now: ref)
-            ? SubscriptionTier.premium.value
-            : SubscriptionTier.rejected.value,
+        subscriptionTier: isPremiumActive(user, ref)
+            ? SubscriptionTier.premium.code
+            : SubscriptionTier.rejected.code,
         rejectionReason: cleanReason,
       );
     }
 
     _db.verificationLogs.insert(
       0,
-      VerificationAuditLog(
+      VerificationAuditLogModel(
         id: _db.nextId('verificationLogs'),
         submissionId: sub.id,
         userId: sub.userId,
         userName: sub.userName,
-        action: PaymentStatus.rejected.value,
+        action: PaymentStatus.rejected.code,
         adminLabel: adminLabel,
         reason: cleanReason,
         createdAt: ref,
       ),
     );
-    await _db.persist();
+    _db.persist();
   }
 
-  Stream<List<PaymentSubmission>> watchAllSubmissions() {
-    return _db.watch(
-      () => List<PaymentSubmission>.from(_db.paymentSubmissions)
-        ..sort((PaymentSubmission a, PaymentSubmission b) =>
-            b.submittedAt.compareTo(a.submittedAt)),
-    );
-  }
+  SubscriptionKpiSummary computeKpiSummary([DateTime? now]) {
+    var freeUsers = 0;
+    var trialUsers = 0;
+    var trialEverUsedCount = 0;
+    var premiumUsers = 0;
 
-  Stream<List<PaymentSubmission>> watchUserSubmissions(int userId) {
-    return _db.watch(
-      () => _db.paymentSubmissions
-          .where((PaymentSubmission s) => s.userId == userId)
-          .toList()
-        ..sort((PaymentSubmission a, PaymentSubmission b) =>
-            b.submittedAt.compareTo(a.submittedAt)),
-    );
-  }
-
-  Stream<List<VerificationAuditLog>> watchVerificationLogs() {
-    return _db.watch(
-      () => List<VerificationAuditLog>.from(_db.verificationLogs)
-        ..sort((VerificationAuditLog a, VerificationAuditLog b) =>
-            b.createdAt.compareTo(a.createdAt)),
-    );
-  }
-
-  SubscriptionKpiSummary computeKpiSummary({DateTime? now}) {
-    final DateTime ref = now ?? DateTime.now();
-    int freeUsers = 0;
-    int trialUsers = 0;
-    int trialEverUsed = 0;
-    int premiumUsers = 0;
-
-    for (final User u in _db.users) {
-      if (u.trialUsed) trialEverUsed++;
-      final SubscriptionTier tier = effectiveTier(u, now: ref);
-      switch (tier) {
-        case SubscriptionTier.premium:
-          premiumUsers++;
-        case SubscriptionTier.trial:
-          trialUsers++;
-        case SubscriptionTier.free:
-        case SubscriptionTier.pending:
-        case SubscriptionTier.rejected:
-          freeUsers++;
+    for (final u in _db.users) {
+      if (u.trialUsed) trialEverUsedCount++;
+      final tier = effectiveTier(u, now);
+      if (tier == SubscriptionTier.premium) {
+        premiumUsers++;
+      } else if (tier == SubscriptionTier.trial) {
+        trialUsers++;
+      } else {
+        freeUsers++;
       }
     }
 
-    final int pendingCount = _db.paymentSubmissions
-        .where((PaymentSubmission s) => s.status == PaymentStatus.pending.value)
-        .length;
-    final int approvedCount = _db.paymentSubmissions
-        .where(
-            (PaymentSubmission s) => s.status == PaymentStatus.approved.value)
-        .length;
-    final int rejectedCount = _db.paymentSubmissions
-        .where(
-            (PaymentSubmission s) => s.status == PaymentStatus.rejected.value)
-        .length;
+    final pendingSubmissions =
+        _db.paymentSubmissions.where((s) => s.status == PaymentStatus.pending.code).length;
+    final approvedSubmissions =
+        _db.paymentSubmissions.where((s) => s.status == PaymentStatus.approved.code).length;
+    final rejectedSubmissions =
+        _db.paymentSubmissions.where((s) => s.status == PaymentStatus.rejected.code).length;
 
-    final double conversion = trialEverUsed == 0
-        ? 0
-        : (premiumUsers / trialEverUsed) * 100.0;
+    final conversion = trialEverUsedCount == 0 ? 0.0 : (premiumUsers / trialEverUsedCount) * 100;
 
     return SubscriptionKpiSummary(
       totalUsers: _db.users.length,
       freeUsers: freeUsers,
       trialUsers: trialUsers,
-      trialEverUsedCount: trialEverUsed,
+      trialEverUsedCount: trialEverUsedCount,
       premiumUsers: premiumUsers,
-      pendingSubmissions: pendingCount,
-      approvedSubmissions: approvedCount,
-      rejectedSubmissions: rejectedCount,
+      pendingSubmissions: pendingSubmissions,
+      approvedSubmissions: approvedSubmissions,
+      rejectedSubmissions: rejectedSubmissions,
       trialToPremiumConversionPercent: conversion,
     );
-  }
-
-  Stream<SubscriptionKpiSummary> watchKpiSummary() {
-    return _db.watch(() => computeKpiSummary());
   }
 }

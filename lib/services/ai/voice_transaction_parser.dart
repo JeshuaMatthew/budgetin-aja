@@ -14,7 +14,7 @@ class ParsedVoiceDraft {
   final String description;
   final int amount;
   final DateTime date;
-  final TxType type;
+  final String type;
   final String rawTranscript;
   final String? suggestedCategoryKeyword;
   final String? suggestedAccountKeyword;
@@ -23,7 +23,7 @@ class ParsedVoiceDraft {
 class VoiceTransactionParser {
   VoiceTransactionParser._();
 
-  static const Map<String, int> _unitWords = <String, int>{
+  static const Map<String, int> _unitWords = {
     'nol': 0,
     'satu': 1,
     'se': 1,
@@ -44,62 +44,29 @@ class VoiceTransactionParser {
     caseSensitive: false,
   );
 
-  static ParsedVoiceDraft? parse(String transcript, {DateTime? now}) {
-    final String clean = transcript.trim();
-    if (clean.isEmpty) return null;
-
-    final String lower = clean.toLowerCase();
-    final int? amount = _extractNumericAmount(lower) ?? _extractSpokenAmount(lower);
-    if (amount == null || amount <= 0) return null;
-
-    final DateTime baseNow = now ?? DateTime.now();
-    final DateTime date = lower.contains('kemarin')
-        ? baseNow.subtract(const Duration(days: 1))
-        : baseNow;
-
-    final bool isIncome = _isIncomePhrase(lower);
-    final TxType type = isIncome ? TxType.income : TxType.expense;
-
-    final String? accKeyword = _detectAccountKeyword(lower);
-    final String? catKeyword =
-        _detectCategoryKeyword(lower, isIncome: isIncome);
-    final String description = _buildDescription(clean);
-
-    return ParsedVoiceDraft(
-      description: description,
-      amount: amount,
-      date: date,
-      type: type,
-      rawTranscript: clean,
-      suggestedCategoryKeyword: catKeyword,
-      suggestedAccountKeyword: accKeyword,
-    );
-  }
-
   static int? _extractNumericAmount(String lower) {
-    final Iterable<RegExpMatch> matches = _numericAmountPattern.allMatches(lower);
-    int best = 0;
-    for (final RegExpMatch m in matches) {
-      final String numToken = m.group(1) ?? '';
-      final String suffix = (m.group(2) ?? '').toLowerCase();
+    final matches = _numericAmountPattern.allMatches(lower);
+    var best = 0;
+    for (final m in matches) {
+      final numToken = m.group(1) ?? '';
+      final suffix = (m.group(2) ?? '').toLowerCase();
       if (numToken.isEmpty) continue;
 
-      double? parsed;
       if (suffix == 'jt' || suffix == 'juta') {
-        parsed = double.tryParse(numToken.replaceAll(',', '.'));
+        final parsed = double.tryParse(numToken.replaceAll(',', '.'));
         if (parsed != null) {
-          final int val = (parsed * 1000000).round();
+          final val = (parsed * 1000000).round();
           if (val > best) best = val;
         }
       } else if (suffix == 'rb' || suffix == 'ribu' || suffix == 'k') {
-        parsed = double.tryParse(numToken.replaceAll(',', '.'));
+        final parsed = double.tryParse(numToken.replaceAll(',', '.'));
         if (parsed != null) {
-          final int val = (parsed * 1000).round();
+          final val = (parsed * 1000).round();
           if (val > best) best = val;
         }
       } else {
-        final String normalized = numToken.replaceAll(RegExp(r'[.,]'), '');
-        final int? val = int.tryParse(normalized);
+        final normalized = numToken.replaceAll(RegExp(r'[.,]'), '');
+        final val = int.tryParse(normalized);
         if (val != null && val >= 500 && val > best) {
           best = val;
         }
@@ -111,17 +78,17 @@ class VoiceTransactionParser {
   static int? _extractSpokenAmount(String lower) {
     if (lower.contains('setengah juta')) return 500000;
 
-    final List<String> tokens = lower
+    final tokens = lower
         .replaceAll(RegExp(r'[^a-z\s]'), ' ')
         .split(RegExp(r'\s+'))
-        .where((String t) => t.isNotEmpty)
+        .where((t) => t.isNotEmpty)
         .toList();
 
-    int total = 0;
-    int current = 0;
-    bool sawNumberWord = false;
+    var total = 0;
+    var current = 0;
+    var sawNumberWord = false;
 
-    for (final String token in tokens) {
+    for (final token in tokens) {
       if (_unitWords.containsKey(token)) {
         current += _unitWords[token]!;
         sawNumberWord = true;
@@ -154,13 +121,12 @@ class VoiceTransactionParser {
         current = 0;
         sawNumberWord = true;
       } else if (sawNumberWord && token != 'rupiah' && token != 'perak') {
-        // Stop accumulating once spoken number phrase ends
         break;
       }
     }
 
-    final int result = total + current;
-    return (sawNumberWord && result >= 500) ? result : null;
+    final result = total + current;
+    return sawNumberWord && result >= 500 ? result : null;
   }
 
   static bool _isIncomePhrase(String lower) {
@@ -191,13 +157,11 @@ class VoiceTransactionParser {
     return null;
   }
 
-  static String? _detectCategoryKeyword(String lower, {required bool isIncome}) {
+  static String _detectCategoryKeyword(String lower, bool isIncome) {
     if (isIncome) {
       if (lower.contains('beasiswa')) return 'beasiswa';
-      if (lower.contains('freelance') || lower.contains('desain')) {
-        return 'freelance';
-      }
-      if (lower.contains('gaji') || lower.contains('part-time')) return 'gaji';
+      if (lower.contains('freelance') || lower.contains('desain')) return 'freelance';
+      if (lower.contains('gaji') || lower.contains('part-time')) return 'part-time';
       return 'uang saku';
     }
     if (lower.contains('kopi') ||
@@ -239,16 +203,14 @@ class VoiceTransactionParser {
       return 'buku';
     }
     if (lower.contains('kos') || lower.contains('listrik')) return 'kos';
-    if (lower.contains('nonton') ||
-        lower.contains('bioskop') ||
-        lower.contains('game')) {
-      return 'hiburan';
+    if (lower.contains('nonton') || lower.contains('bioskop') || lower.contains('game')) {
+      return 'entertainment';
     }
     return 'makan';
   }
 
   static String _buildDescription(String raw) {
-    String cleaned = raw
+    var cleaned = raw
         .replaceAll(
           RegExp(
             r'\b(catat|tolong|barusan|tadi|kemarin|hari ini|pakai|via|dengan|sebesar|senilai|rupiah)\b',
@@ -270,5 +232,32 @@ class VoiceTransactionParser {
     if (cleaned.isEmpty) return 'Transaksi Suara';
     if (cleaned.length > 48) cleaned = cleaned.substring(0, 48).trim();
     return cleaned[0].toUpperCase() + cleaned.substring(1);
+  }
+
+  static ParsedVoiceDraft? parse(String transcript, {DateTime? now}) {
+    final clean = transcript.trim();
+    if (clean.isEmpty) return null;
+
+    final lower = clean.toLowerCase();
+    final amount = _extractNumericAmount(lower) ?? _extractSpokenAmount(lower);
+    if (amount == null || amount <= 0) return null;
+
+    final baseNow = now ?? DateTime.now();
+    final date = lower.contains('kemarin')
+        ? baseNow.subtract(const Duration(days: 1))
+        : baseNow;
+
+    final isIncome = _isIncomePhrase(lower);
+    final type = isIncome ? TxType.income : TxType.expense;
+
+    return ParsedVoiceDraft(
+      description: _buildDescription(clean),
+      amount: amount,
+      date: date,
+      type: type,
+      rawTranscript: clean,
+      suggestedCategoryKeyword: _detectCategoryKeyword(lower, isIncome),
+      suggestedAccountKeyword: _detectAccountKeyword(lower),
+    );
   }
 }

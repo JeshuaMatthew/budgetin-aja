@@ -1,68 +1,66 @@
 import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
-
+import 'dart:typed_data';
+import 'package:web/web.dart' as web;
 import 'web_file_helper.dart';
 
 bool get supportsFilePicker => true;
 
-bool get supportsWebSpeech {
-  return globalContext.has('SpeechRecognition') ||
-      globalContext.has('webkitSpeechRecognition');
+bool get supportsWebSpeech =>
+    globalContext.has('SpeechRecognition') ||
+    globalContext.has('webkitSpeechRecognition');
+
+bool get supportsBrowserNotifications => globalContext.has('Notification');
+
+String get browserNotificationPermission {
+  if (!supportsBrowserNotifications) return 'unsupported';
+  try {
+    return web.Notification.permission;
+  } catch (_) {
+    return 'default';
+  }
 }
 
 Future<PickedImageFile?> pickImageAsDataUrl() {
-  final Completer<PickedImageFile?> completer = Completer<PickedImageFile?>();
+  final completer = Completer<PickedImageFile?>();
   try {
-    final JSObject doc = globalContext['document']! as JSObject;
-    final JSObject input = doc.callMethod<JSObject>(
-      'createElement'.toJS,
-      'input'.toJS,
-    );
-    input['type'] = 'file'.toJS;
-    input['accept'] = 'image/*'.toJS;
-
-    final JSFunction onChange = ((JSAny? _) {
-      try {
-        final JSObject? files = input['files'] as JSObject?;
-        final int length = (files?['length'] as JSNumber?)?.toDartInt ?? 0;
-        if (files == null || length == 0) {
-          if (!completer.isCompleted) completer.complete(null);
-          return;
-        }
-        final JSObject file = files.callMethod<JSObject>('item'.toJS, 0.toJS);
-        final String name =
-            (file['name'] as JSString?)?.toDart ?? 'gambar.png';
-
-        final JSFunction fileReaderCtor =
-            globalContext['FileReader']! as JSFunction;
-        final JSObject reader = fileReaderCtor.callAsConstructor<JSObject>();
-
-        reader['onload'] = ((JSAny? __) {
-          final String? result = (reader['result'] as JSString?)?.toDart;
-          if (!completer.isCompleted) {
-            if (result != null && result.isNotEmpty) {
-              completer.complete(
-                PickedImageFile(fileName: name, dataUrl: result),
-              );
-            } else {
-              completer.complete(null);
-            }
-          }
-        }).toJS;
-
-        reader['onerror'] = ((JSAny? __) {
-          if (!completer.isCompleted) completer.complete(null);
-        }).toJS;
-
-        reader.callMethod<JSAny?>('readAsDataURL'.toJS, file);
-      } catch (_) {
+    final input = web.document.createElement('input') as web.HTMLInputElement;
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.onchange = (web.Event _) {
+      final files = input.files;
+      if (files == null || files.length == 0) {
         if (!completer.isCompleted) completer.complete(null);
+        return;
       }
-    }).toJS;
-
-    input['onchange'] = onChange;
-    input.callMethod<JSAny?>('click'.toJS);
+      final file = files.item(0);
+      if (file == null) {
+        if (!completer.isCompleted) completer.complete(null);
+        return;
+      }
+      final reader = web.FileReader();
+      reader.onload = (web.Event _) {
+        final result = reader.result?.dartify();
+        if (result is String && result.isNotEmpty) {
+          if (!completer.isCompleted) {
+            completer.complete(
+              PickedImageFile(
+                fileName: file.name.isNotEmpty ? file.name : 'gambar.png',
+                dataUrl: result,
+              ),
+            );
+          }
+        } else if (!completer.isCompleted) {
+          completer.complete(null);
+        }
+      }.toJS;
+      reader.onerror = (web.Event _) {
+        if (!completer.isCompleted) completer.complete(null);
+      }.toJS;
+      reader.readAsDataURL(file);
+    }.toJS;
+    input.click();
   } catch (_) {
     if (!completer.isCompleted) completer.complete(null);
   }
@@ -75,26 +73,39 @@ bool downloadTextFile({
   String mimeType = 'text/csv;charset=utf-8',
 }) {
   try {
-    final JSFunction blobCtor = globalContext['Blob']! as JSFunction;
-    final JSObject bag = JSObject();
-    bag['type'] = mimeType.toJS;
-    final JSArray<JSString> parts = <JSString>[content.toJS].toJS;
-    final JSObject blob = blobCtor.callAsConstructor<JSObject>(parts, bag);
-
-    final JSObject urlApi = globalContext['URL']! as JSObject;
-    final String objectUrl = urlApi
-        .callMethod<JSString>('createObjectURL'.toJS, blob)
-        .toDart;
-
-    final JSObject doc = globalContext['document']! as JSObject;
-    final JSObject anchor = doc.callMethod<JSObject>(
-      'createElement'.toJS,
-      'a'.toJS,
+    final blob = web.Blob(
+      [content.toJS].toJS,
+      web.BlobPropertyBag(type: mimeType),
     );
-    anchor['href'] = objectUrl.toJS;
-    anchor['download'] = fileName.toJS;
-    anchor.callMethod<JSAny?>('click'.toJS);
-    urlApi.callMethod<JSAny?>('revokeObjectURL'.toJS, objectUrl.toJS);
+    final url = web.URL.createObjectURL(blob);
+    final anchor = web.document.createElement('a') as web.HTMLAnchorElement;
+    anchor.href = url;
+    anchor.download = fileName;
+    anchor.click();
+    web.URL.revokeObjectURL(url);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+bool downloadBytesFile({
+  required String fileName,
+  required Uint8List bytes,
+  String mimeType = 'application/pdf',
+}) {
+  try {
+    final jsBytes = bytes.toJS;
+    final blob = web.Blob(
+      [jsBytes].toJS,
+      web.BlobPropertyBag(type: mimeType),
+    );
+    final url = web.URL.createObjectURL(blob);
+    final anchor = web.document.createElement('a') as web.HTMLAnchorElement;
+    anchor.href = url;
+    anchor.download = fileName;
+    anchor.click();
+    web.URL.revokeObjectURL(url);
     return true;
   } catch (_) {
     return false;
@@ -102,48 +113,64 @@ bool downloadTextFile({
 }
 
 Future<String?> listenIndonesianSpeech() {
-  if (!supportsWebSpeech) return Future<String?>.value(null);
-  final Completer<String?> completer = Completer<String?>();
+  if (!supportsWebSpeech) return Future.value(null);
+  final completer = Completer<String?>();
+  void done(String? val) {
+    if (!completer.isCompleted) completer.complete(val);
+  }
+
   try {
-    final JSFunction ctor =
-        (globalContext['SpeechRecognition'] ??
-            globalContext['webkitSpeechRecognition'])! as JSFunction;
-    final JSObject rec = ctor.callAsConstructor<JSObject>();
-    rec['lang'] = 'id-ID'.toJS;
-    rec['interimResults'] = false.toJS;
-    rec['maxAlternatives'] = 1.toJS;
-
-    rec['onresult'] = ((JSAny? event) {
-      try {
-        final JSObject? ev = event as JSObject?;
-        final JSObject? results = ev?['results'] as JSObject?;
-        final JSObject? firstList = results?.callMethod<JSObject>(
-          'item'.toJS,
-          0.toJS,
-        );
-        final JSObject? firstAlt = firstList?.callMethod<JSObject>(
-          'item'.toJS,
-          0.toJS,
-        );
-        final String? transcript =
-            (firstAlt?['transcript'] as JSString?)?.toDart;
-        if (!completer.isCompleted) completer.complete(transcript);
-      } catch (_) {
-        if (!completer.isCompleted) completer.complete(null);
-      }
-    }).toJS;
-
-    rec['onerror'] = ((JSAny? _) {
-      if (!completer.isCompleted) completer.complete(null);
-    }).toJS;
-
-    rec['onend'] = ((JSAny? _) {
-      if (!completer.isCompleted) completer.complete(null);
-    }).toJS;
-
+    final ctorName = globalContext.has('SpeechRecognition')
+        ? 'SpeechRecognition'
+        : 'webkitSpeechRecognition';
+    final ctor = globalContext.getProperty(ctorName.toJS) as JSFunction;
+    final rec = ctor.callAsConstructor<JSObject>();
+    rec.setProperty('lang'.toJS, 'id-ID'.toJS);
+    rec.setProperty('interimResults'.toJS, false.toJS);
+    rec.setProperty('maxAlternatives'.toJS, 1.toJS);
+    rec.setProperty(
+      'onresult'.toJS,
+      ((JSObject ev) {
+        try {
+          final results = ev.getProperty('results'.toJS) as JSObject;
+          final firstResult = results.callMethod<JSObject>('item'.toJS, 0.toJS);
+          final firstAlt = firstResult.callMethod<JSObject>('item'.toJS, 0.toJS);
+          final transcript = firstAlt.getProperty('transcript'.toJS)?.dartify();
+          done(transcript is String ? transcript : null);
+        } catch (_) {
+          done(null);
+        }
+      }).toJS,
+    );
+    rec.setProperty('onerror'.toJS, (() => done(null)).toJS);
+    rec.setProperty('onend'.toJS, (() => done(null)).toJS);
     rec.callMethod<JSAny?>('start'.toJS);
   } catch (_) {
-    if (!completer.isCompleted) completer.complete(null);
+    done(null);
   }
   return completer.future;
+}
+
+Future<String> requestBrowserNotificationPermission() async {
+  if (!supportsBrowserNotifications) return 'unsupported';
+  try {
+    final res = await web.Notification.requestPermission().toDart;
+    return res.toDart;
+  } catch (_) {
+    return 'denied';
+  }
+}
+
+bool showBrowserNotification({
+  required String title,
+  required String body,
+}) {
+  if (!supportsBrowserNotifications) return false;
+  try {
+    if (web.Notification.permission != 'granted') return false;
+    web.Notification(title, web.NotificationOptions(body: body));
+    return true;
+  } catch (_) {
+    return false;
+  }
 }

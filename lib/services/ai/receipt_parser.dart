@@ -16,7 +16,7 @@ class ParsedReceiptDraft {
   final String description;
   final int amount;
   final DateTime date;
-  final TxType type;
+  final String type;
   final bool needsCleanup;
   final String confidenceNote;
   final String rawText;
@@ -42,91 +42,25 @@ class ReceiptParser {
     caseSensitive: false,
   );
 
-  static final RegExp _datePatternDmy = RegExp(
-    r'\b(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})\b',
-  );
-
-  static final RegExp _datePatternYmd = RegExp(
-    r'\b(\d{4})[/-](\d{1,2})[/-](\d{1,2})\b',
-  );
-
-  static ParsedReceiptDraft? parse(String rawOcrText, {DateTime? now}) {
-    final String trimmed = rawOcrText.trim();
-    if (trimmed.isEmpty) return null;
-
-    final List<String> lines = trimmed
-        .split(RegExp(r'\r?\n'))
-        .map((String l) => l.trim())
-        .where((String l) => l.isNotEmpty)
-        .toList();
-
-    int? totalAmount;
-    for (final String line in lines.reversed) {
-      if (_totalKeywordPattern.hasMatch(line) &&
-          !_ignoreTotalLinePattern.hasMatch(line)) {
-        final int? val = _extractLargestAmountOnLine(line);
-        if (val != null && val >= 500) {
-          totalAmount = val;
-          break;
-        }
-      }
-    }
-
-    if (totalAmount == null) {
-      int best = 0;
-      for (final String line in lines) {
-        if (_ignoreTotalLinePattern.hasMatch(line)) continue;
-        final int? val = _extractLargestAmountOnLine(line);
-        if (val != null && val > best && val <= 50000000) {
-          best = val;
-        }
-      }
-      if (best >= 500) totalAmount = best;
-    }
-
-    if (totalAmount == null || totalAmount <= 0) return null;
-
-    final String merchant = _detectMerchant(lines);
-    final DateTime parsedDate = _detectDate(trimmed, fallback: now ?? DateTime.now());
-    final String lower = trimmed.toLowerCase();
-
-    final String? accKeyword = _detectAccountKeyword(lower);
-    final String? catKeyword = _detectCategoryKeyword(lower);
-    final bool messy = _looksUnstructured(lines);
-
-    return ParsedReceiptDraft(
-      description: merchant,
-      amount: totalAmount,
-      date: parsedDate,
-      type: TxType.expense,
-      needsCleanup: messy,
-      confidenceNote: messy
-          ? 'Teks OCR kurang rapi — sudah dirapikan ke draf, silakan cek di Layar Verifikasi.'
-          : 'Teks struk terstruktur rapi dari OCR lokal.',
-      rawText: trimmed,
-      suggestedCategoryKeyword: catKeyword,
-      suggestedAccountKeyword: accKeyword,
-    );
-  }
+  static final RegExp _dateDmy = RegExp(r'\b(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})\b');
+  static final RegExp _dateYmd = RegExp(r'\b(\d{4})[/-](\d{1,2})[/-](\d{1,2})\b');
 
   static int? _extractLargestAmountOnLine(String line) {
-    final Iterable<RegExpMatch> matches = _currencyPattern.allMatches(line);
+    final matches = _currencyPattern.allMatches(line);
     int? maxVal;
-    for (final RegExpMatch m in matches) {
-      final String digits = (m.group(1) ?? '').replaceAll(RegExp(r'[.,]'), '');
-      final int? parsed = int.tryParse(digits);
+    for (final m in matches) {
+      final digits = (m.group(1) ?? '').replaceAll(RegExp(r'[.,]'), '');
+      final parsed = int.tryParse(digits);
       if (parsed != null && parsed >= 500 && parsed <= 100000000) {
-        if (maxVal == null || parsed > maxVal) {
-          maxVal = parsed;
-        }
+        if (maxVal == null || parsed > maxVal) maxVal = parsed;
       }
     }
     return maxVal;
   }
 
   static String _detectMerchant(List<String> lines) {
-    for (final String line in lines) {
-      final String upper = line.toUpperCase();
+    for (final line in lines) {
+      final upper = line.toUpperCase();
       if (upper.startsWith('JL.') ||
           upper.startsWith('JL ') ||
           upper.startsWith('TELP') ||
@@ -141,7 +75,7 @@ class ReceiptParser {
       if (RegExp(r'^[\d\s\-/:.,*#=]+$').hasMatch(line)) continue;
       if (_totalKeywordPattern.hasMatch(line)) continue;
       if (line.length >= 3) {
-        final String cleaned = line.replaceAll(RegExp(r'[*#=]+'), '').trim();
+        final cleaned = line.replaceAll(RegExp(r'[*#=]+'), '').trim();
         if (cleaned.length >= 3) {
           return cleaned.length > 42 ? cleaned.substring(0, 42) : cleaned;
         }
@@ -150,24 +84,23 @@ class ReceiptParser {
     return 'Belanja Struk';
   }
 
-  static DateTime _detectDate(String text, {required DateTime fallback}) {
-    final RegExpMatch? ymd = _datePatternYmd.firstMatch(text);
+  static DateTime _detectDate(String text, DateTime fallback) {
+    final ymd = _dateYmd.firstMatch(text);
     if (ymd != null) {
-      final int? y = int.tryParse(ymd.group(1)!);
-      final int? m = int.tryParse(ymd.group(2)!);
-      final int? d = int.tryParse(ymd.group(3)!);
-      if (y != null && m != null && d != null && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      final y = int.parse(ymd.group(1)!);
+      final m = int.parse(ymd.group(2)!);
+      final d = int.parse(ymd.group(3)!);
+      if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
         return DateTime(y, m, d);
       }
     }
-
-    final RegExpMatch? dmy = _datePatternDmy.firstMatch(text);
+    final dmy = _dateDmy.firstMatch(text);
     if (dmy != null) {
-      final int? d = int.tryParse(dmy.group(1)!);
-      final int? m = int.tryParse(dmy.group(2)!);
-      int? y = int.tryParse(dmy.group(3)!);
-      if (y != null && y < 100) y += 2000;
-      if (y != null && m != null && d != null && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      final d = int.parse(dmy.group(1)!);
+      final m = int.parse(dmy.group(2)!);
+      var y = int.parse(dmy.group(3)!);
+      if (y < 100) y += 2000;
+      if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
         return DateTime(y, m, d);
       }
     }
@@ -176,13 +109,11 @@ class ReceiptParser {
 
   static bool _looksUnstructured(List<String> lines) {
     if (lines.length <= 2) return true;
-    int noisyCount = 0;
-    for (final String l in lines) {
-      if (l.contains('|') || l.contains('~') || l.contains('  ')) {
-        noisyCount++;
-      }
+    var noisy = 0;
+    for (final l in lines) {
+      if (l.contains('|') || l.contains('~') || l.contains('  ')) noisy++;
     }
-    return noisyCount >= 2;
+    return noisy >= 2;
   }
 
   static String? _detectAccountKeyword(String lower) {
@@ -199,7 +130,7 @@ class ReceiptParser {
     return null;
   }
 
-  static String? _detectCategoryKeyword(String lower) {
+  static String _detectCategoryKeyword(String lower) {
     if (lower.contains('kopi') ||
         lower.contains('coffee') ||
         lower.contains('kenangan') ||
@@ -251,8 +182,63 @@ class ReceiptParser {
       return 'kos';
     }
     if (lower.contains('bioskop') || lower.contains('xxi') || lower.contains('netflix')) {
-      return 'hiburan';
+      return 'entertainment';
     }
     return 'belanja';
+  }
+
+  static ParsedReceiptDraft? parse(String rawOcrText, {DateTime? now}) {
+    final trimmed = rawOcrText.trim();
+    if (trimmed.isEmpty) return null;
+
+    final lines = trimmed
+        .split(RegExp(r'\r?\n'))
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+
+    int? totalAmount;
+    for (var i = lines.length - 1; i >= 0; i--) {
+      final line = lines[i];
+      if (_totalKeywordPattern.hasMatch(line) &&
+          !_ignoreTotalLinePattern.hasMatch(line)) {
+        final val = _extractLargestAmountOnLine(line);
+        if (val != null && val >= 500) {
+          totalAmount = val;
+          break;
+        }
+      }
+    }
+
+    if (totalAmount == null) {
+      var best = 0;
+      for (final line in lines) {
+        if (_ignoreTotalLinePattern.hasMatch(line)) continue;
+        final val = _extractLargestAmountOnLine(line);
+        if (val != null && val > best && val <= 50000000) best = val;
+      }
+      if (best >= 500) totalAmount = best;
+    }
+
+    if (totalAmount == null || totalAmount <= 0) return null;
+
+    final merchant = _detectMerchant(lines);
+    final parsedDate = _detectDate(trimmed, now ?? DateTime.now());
+    final lower = trimmed.toLowerCase();
+    final messy = _looksUnstructured(lines);
+
+    return ParsedReceiptDraft(
+      description: merchant,
+      amount: totalAmount,
+      date: parsedDate,
+      type: TxType.expense,
+      needsCleanup: messy,
+      confidenceNote: messy
+          ? 'Tulisannya agak acak, sudah kami rapikan. Cek lagi sebelum disimpan ya.'
+          : 'Tulisan di struk sudah terbaca rapi.',
+      rawText: trimmed,
+      suggestedCategoryKeyword: _detectCategoryKeyword(lower),
+      suggestedAccountKeyword: _detectAccountKeyword(lower),
+    );
   }
 }

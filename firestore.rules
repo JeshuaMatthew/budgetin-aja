@@ -1,0 +1,363 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'jeshuamatthewhsgl@gmail.com';
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        isBootstrappedAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'label', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'label', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 100 &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'name', 'email', 'onboarded', 'monthlyIncome',
+          'dailyReminder', 'privacyConsentAccepted', 'subscriptionTier',
+          'trialUsed', 'aiQuotaUsedToday', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'name', 'email', 'onboarded', 'status', 'monthlyIncome',
+          'moneySources', 'financialGoals', 'dailyReminder', 'reminderHour',
+          'reminderMinute', 'privacyConsentAccepted', 'subscriptionTier',
+          'trialUsed', 'trialStartedAt', 'premiumExpiresAt', 'aiQuotaUsedToday',
+          'aiQuotaDateKey', 'rejectionReason', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.onboarded is bool &&
+        isOptionalString(data, 'status', 60) &&
+        data.monthlyIncome is int && data.monthlyIncome >= 0 && data.monthlyIncome <= 1000000000 &&
+        (!('moneySources' in data) || (data.moneySources is list && data.moneySources.size() <= 10 && (data.moneySources.size() == 0 || data.moneySources[0] is string))) &&
+        (!('financialGoals' in data) || (data.financialGoals is list && data.financialGoals.size() <= 10 && (data.financialGoals.size() == 0 || data.financialGoals[0] is string))) &&
+        data.dailyReminder is bool &&
+        (!('reminderHour' in data) || (data.reminderHour is int && data.reminderHour >= 0 && data.reminderHour <= 23)) &&
+        (!('reminderMinute' in data) || (data.reminderMinute is int && data.reminderMinute >= 0 && data.reminderMinute <= 59)) &&
+        data.privacyConsentAccepted is bool &&
+        data.subscriptionTier in ['FREE', 'TRIAL', 'PENDING', 'PREMIUM', 'REJECTED'] &&
+        data.trialUsed is bool &&
+        isOptionalString(data, 'trialStartedAt', 64) &&
+        isOptionalString(data, 'premiumExpiresAt', 64) &&
+        data.aiQuotaUsedToday is int && data.aiQuotaUsedToday >= 0 && data.aiQuotaUsedToday <= 50 &&
+        isOptionalString(data, 'aiQuotaDateKey', 20) &&
+        isOptionalString(data, 'rejectionReason', 300) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidAccount(data, uid) {
+      return data.keys().hasAll(['id', 'uid', 'name', 'type', 'openingBalance', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'uid', 'name', 'type', 'openingBalance', 'createdAt']) &&
+        data.id is int &&
+        data.uid == uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.type in ['CASH', 'BANK', 'EWALLET', 'OTHER'] &&
+        data.openingBalance is int && data.openingBalance >= -1000000000 && data.openingBalance <= 1000000000 &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidCategory(data, uid) {
+      return data.keys().hasAll(['id', 'uid', 'name', 'type', 'icon', 'colorIndex']) &&
+        data.keys().hasOnly(['id', 'uid', 'name', 'type', 'icon', 'colorIndex']) &&
+        data.id is int &&
+        data.uid == uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.type in ['INCOME', 'EXPENSE'] &&
+        data.icon is string && data.icon.size() >= 1 && data.icon.size() <= 40 &&
+        data.colorIndex is int && data.colorIndex >= 0 && data.colorIndex <= 32;
+    }
+
+    function isValidTransaction(data, uid) {
+      return data.keys().hasAll(['id', 'uid', 'accountId', 'categoryId', 'type', 'amount', 'transactionDate', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'uid', 'accountId', 'categoryId', 'type', 'amount', 'transactionDate', 'description', 'createdAt']) &&
+        data.id is int &&
+        data.uid == uid &&
+        data.accountId is int &&
+        data.categoryId is int &&
+        data.type in ['INCOME', 'EXPENSE'] &&
+        data.amount is int && data.amount > 0 && data.amount <= 1000000000 &&
+        data.transactionDate is string && data.transactionDate.size() <= 64 &&
+        isOptionalString(data, 'description', 200) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidBudget(data, uid) {
+      return data.keys().hasAll(['id', 'uid', 'categoryId', 'monthKey', 'amount']) &&
+        data.keys().hasOnly(['id', 'uid', 'categoryId', 'monthKey', 'amount']) &&
+        data.id is int &&
+        data.uid == uid &&
+        data.categoryId is int &&
+        data.monthKey is int && data.monthKey >= 202001 && data.monthKey <= 210012 &&
+        data.amount is int && data.amount >= 0 && data.amount <= 1000000000;
+    }
+
+    function isValidSavingsGoal(data, uid) {
+      return data.keys().hasAll(['id', 'uid', 'name', 'targetAmount', 'currentAmount', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'uid', 'name', 'targetAmount', 'currentAmount', 'targetDate', 'createdAt']) &&
+        data.id is int &&
+        data.uid == uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.targetAmount is int && data.targetAmount > 0 && data.targetAmount <= 10000000000 &&
+        data.currentAmount is int && data.currentAmount >= 0 && data.currentAmount <= 10000000000 &&
+        isOptionalString(data, 'targetDate', 64) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidPaymentSubmission(data) {
+      return data.keys().hasAll([
+          'id', 'uid', 'userName', 'userEmail', 'planId', 'planLabel',
+          'amount', 'paymentMethod', 'proofImageDataUrl', 'proofFileName',
+          'status', 'submittedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'userName', 'userEmail', 'planId', 'planLabel',
+          'amount', 'paymentMethod', 'proofImageDataUrl', 'proofFileName',
+          'note', 'status', 'rejectionReason', 'submittedAt', 'reviewedAt', 'reviewedBy'
+        ]) &&
+        data.id is int &&
+        isValidId(data.uid) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100 &&
+        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 160 &&
+        data.planId in ['MONTHLY', 'SEMESTER'] &&
+        data.planLabel is string && data.planLabel.size() >= 1 && data.planLabel.size() <= 60 &&
+        data.amount is int && data.amount > 0 && data.amount <= 10000000 &&
+        data.paymentMethod is string && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 60 &&
+        data.proofImageDataUrl is string && data.proofImageDataUrl.size() >= 1 && data.proofImageDataUrl.size() <= 500000 &&
+        data.proofFileName is string && data.proofFileName.size() >= 1 && data.proofFileName.size() <= 140 &&
+        isOptionalString(data, 'note', 300) &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        isOptionalString(data, 'rejectionReason', 300) &&
+        data.submittedAt is string && data.submittedAt.size() <= 64 &&
+        isOptionalString(data, 'reviewedAt', 64) &&
+        isOptionalString(data, 'reviewedBy', 120);
+    }
+
+    function isValidVerificationLog(data) {
+      return data.keys().hasAll([
+          'id', 'submissionId', 'uid', 'userName', 'action', 'adminUid', 'adminLabel', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'submissionId', 'uid', 'userName', 'action', 'adminUid', 'adminLabel', 'reason', 'createdAt'
+        ]) &&
+        data.id is int &&
+        isValidId(data.submissionId) &&
+        isValidId(data.uid) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100 &&
+        data.action in ['APPROVED', 'REJECTED'] &&
+        isValidId(data.adminUid) &&
+        data.adminLabel is string && data.adminLabel.size() >= 1 && data.adminLabel.size() <= 120 &&
+        isOptionalString(data, 'reason', 300) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    // Admins registry
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && isSignedIn() && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(adminUid) && isAdmin() && isValidAdminUser(incoming()) && incoming().uid == adminUid;
+      allow delete: if isValidId(adminUid) && isAdmin();
+    }
+
+    // User profile & subscription state (UID-isolated)
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isVerifiedUser() && isOwner(uid) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == uid &&
+        incoming().subscriptionTier == 'FREE' &&
+        incoming().trialUsed == false &&
+        (!('premiumExpiresAt' in incoming()) || incoming().premiumExpiresAt == null);
+      allow update: if isValidId(uid) && isVerifiedUser() &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() || (
+            isOwner(uid) &&
+            (
+              // Action: Profile / onboarding / reminder / privacy / quota update without tier escalation
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'name', 'onboarded', 'status', 'monthlyIncome', 'moneySources',
+                  'financialGoals', 'dailyReminder', 'reminderHour', 'reminderMinute',
+                  'privacyConsentAccepted', 'aiQuotaUsedToday', 'aiQuotaDateKey', 'updatedAt'
+                ])
+              ) ||
+              // Action: Activate 1-time 7-day free trial (strictly once per account)
+              (
+                existing().trialUsed == false &&
+                existing().subscriptionTier in ['FREE', 'REJECTED'] &&
+                incoming().trialUsed == true &&
+                incoming().subscriptionTier == 'TRIAL' &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'trialUsed', 'trialStartedAt', 'subscriptionTier', 'rejectionReason', 'updatedAt'
+                ])
+              ) ||
+              // Action: Submit manual payment proof (sets PENDING only)
+              (
+                incoming().subscriptionTier == 'PENDING' &&
+                incoming().trialUsed == existing().trialUsed &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'subscriptionTier', 'rejectionReason', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(uid) && isAdmin();
+
+      // Hybrid Sync subcollections (strictly isolated to owner UID)
+      match /accounts/{accountId} {
+        allow get: if isValidId(uid) && isValidId(accountId) && isOwner(uid);
+        allow list: if isValidId(uid) && isOwner(uid);
+        allow create: if isValidId(uid) && isValidId(accountId) && isVerifiedUser() && isOwner(uid) &&
+          isValidAccount(incoming(), uid) &&
+          exists(/databases/$(database)/documents/users/$(uid));
+        allow update: if isValidId(uid) && isValidId(accountId) && isVerifiedUser() && isOwner(uid) &&
+          isValidAccount(incoming(), uid) &&
+          incoming().id == existing().id &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'openingBalance']);
+        allow delete: if isValidId(uid) && isValidId(accountId) && isVerifiedUser() && isOwner(uid);
+      }
+
+      match /categories/{categoryId} {
+        allow get: if isValidId(uid) && isValidId(categoryId) && isOwner(uid);
+        allow list: if isValidId(uid) && isOwner(uid);
+        allow create: if isValidId(uid) && isValidId(categoryId) && isVerifiedUser() && isOwner(uid) &&
+          isValidCategory(incoming(), uid) &&
+          exists(/databases/$(database)/documents/users/$(uid));
+        allow update: if isValidId(uid) && isValidId(categoryId) && isVerifiedUser() && isOwner(uid) &&
+          isValidCategory(incoming(), uid) &&
+          incoming().id == existing().id &&
+          incoming().uid == existing().uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'icon', 'colorIndex']);
+        allow delete: if isValidId(uid) && isValidId(categoryId) && isVerifiedUser() && isOwner(uid);
+      }
+
+      match /transactions/{transactionId} {
+        allow get: if isValidId(uid) && isValidId(transactionId) && isOwner(uid);
+        allow list: if isValidId(uid) && isOwner(uid);
+        allow create: if isValidId(uid) && isValidId(transactionId) && isVerifiedUser() && isOwner(uid) &&
+          isValidTransaction(incoming(), uid) &&
+          exists(/databases/$(database)/documents/users/$(uid));
+        allow update: if isValidId(uid) && isValidId(transactionId) && isVerifiedUser() && isOwner(uid) &&
+          isValidTransaction(incoming(), uid) &&
+          incoming().id == existing().id &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'accountId', 'categoryId', 'type', 'amount', 'transactionDate', 'description'
+          ]);
+        allow delete: if isValidId(uid) && isValidId(transactionId) && isVerifiedUser() && isOwner(uid);
+      }
+
+      match /budgets/{budgetId} {
+        allow get: if isValidId(uid) && isValidId(budgetId) && isOwner(uid);
+        allow list: if isValidId(uid) && isOwner(uid);
+        allow create: if isValidId(uid) && isValidId(budgetId) && isVerifiedUser() && isOwner(uid) &&
+          isValidBudget(incoming(), uid) &&
+          exists(/databases/$(database)/documents/users/$(uid));
+        allow update: if isValidId(uid) && isValidId(budgetId) && isVerifiedUser() && isOwner(uid) &&
+          isValidBudget(incoming(), uid) &&
+          incoming().id == existing().id &&
+          incoming().uid == existing().uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['amount', 'categoryId', 'monthKey']);
+        allow delete: if isValidId(uid) && isValidId(budgetId) && isVerifiedUser() && isOwner(uid);
+      }
+
+      match /savingsGoals/{goalId} {
+        allow get: if isValidId(uid) && isValidId(goalId) && isOwner(uid);
+        allow list: if isValidId(uid) && isOwner(uid);
+        allow create: if isValidId(uid) && isValidId(goalId) && isVerifiedUser() && isOwner(uid) &&
+          isValidSavingsGoal(incoming(), uid) &&
+          exists(/databases/$(database)/documents/users/$(uid));
+        allow update: if isValidId(uid) && isValidId(goalId) && isVerifiedUser() && isOwner(uid) &&
+          isValidSavingsGoal(incoming(), uid) &&
+          incoming().id == existing().id &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'targetAmount', 'currentAmount', 'targetDate']);
+        allow delete: if isValidId(uid) && isValidId(goalId) && isVerifiedUser() && isOwner(uid);
+      }
+    }
+
+    // Payment proof submissions
+    match /paymentSubmissions/{submissionId} {
+      allow get: if isValidId(submissionId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(submissionId) && isVerifiedUser() &&
+        isValidPaymentSubmission(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      allow update: if isValidId(submissionId) && isAdmin() &&
+        isValidPaymentSubmission(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().id == existing().id &&
+        incoming().submittedAt == existing().submittedAt &&
+        existing().status == 'PENDING' &&
+        incoming().status in ['APPROVED', 'REJECTED'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'rejectionReason', 'reviewedAt', 'reviewedBy'
+        ]);
+      allow delete: if false;
+    }
+
+    // Immutable admin verification audit logs
+    match /verificationLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() &&
+        isValidVerificationLog(incoming()) &&
+        incoming().adminUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+  }
+}

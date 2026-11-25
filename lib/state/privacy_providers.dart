@@ -6,29 +6,25 @@ class HideBalanceNotifier extends StateNotifier<bool> {
     _load();
   }
 
-  static const String _key = 'mahasiswaku_balance_hidden';
+  static const String _key = 'budgetin_aja_balance_hidden';
+  static const String _legacyKey = 'mahasiswaku_balance_hidden';
 
   Future<void> _load() async {
     try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      state = prefs.getBool(_key) ?? false;
-    } catch (_) {
-      // ignore
-    }
+      final prefs = await SharedPreferences.getInstance();
+      state = prefs.getBool(_key) ?? prefs.getBool(_legacyKey) ?? false;
+    } catch (_) {}
   }
 
   Future<void> toggle() async {
     state = !state;
     try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_key, state);
-    } catch (_) {
-      // ignore
-    }
+    } catch (_) {}
   }
 }
 
-final StateNotifierProvider<HideBalanceNotifier, bool> hideBalanceProvider =
-    StateNotifierProvider<HideBalanceNotifier, bool>(
-  (Ref ref) => HideBalanceNotifier(),
+final hideBalanceProvider = StateNotifierProvider<HideBalanceNotifier, bool>(
+  (ref) => HideBalanceNotifier(),
 );

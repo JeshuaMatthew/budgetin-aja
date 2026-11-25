@@ -1,8 +1,5 @@
 import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
-
 import '../theme/app_colors.dart';
 
 class ProofImagePreview extends StatelessWidget {
@@ -21,130 +18,167 @@ class ProofImagePreview extends StatelessWidget {
   Widget build(BuildContext context) {
     if (proofDataUrl.startsWith('data:image/') && proofDataUrl.contains(',')) {
       try {
-        final Uint8List bytes = base64Decode(proofDataUrl.split(',').last);
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: Image.memory(
-            bytes,
-            height: height,
-            width: double.infinity,
-            fit: BoxFit.contain,
+        final base64Part = proofDataUrl.split(',').last;
+        final bytes = base64Decode(base64Part);
+        return Container(
+          constraints: BoxConstraints(maxHeight: height),
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: AppColors.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(18),
           ),
+          clipBehavior: Clip.antiAlias,
+          child: Image.memory(bytes, fit: BoxFit.contain),
         );
-      } catch (_) {
-        // Fallback to styled proof card below if base64 decode fails
-      }
+      } catch (_) {}
     }
 
-    final List<String> parts = proofDataUrl.startsWith('receipt://')
+    final parts = proofDataUrl.startsWith('receipt://')
         ? proofDataUrl.substring('receipt://'.length).split('|')
         : <String>[fileName];
 
-    final String refCode = parts.isNotEmpty ? parts[0] : 'REF-LOKAL';
-    final String sender = parts.length > 1 ? parts[1] : 'Pengguna Budgetin Aja';
-    final String nominal = parts.length > 2 ? parts[2] : 'Terlampir';
-    final String method = parts.length > 3 ? parts[3] : 'Transfer Manual';
+    final refCode = parts.isNotEmpty && parts[0].isNotEmpty ? parts[0] : 'BUKTI-TERLAMPIR';
+    final sender = parts.length > 1 && parts[1].isNotEmpty ? parts[1] : 'Pengguna Budgetin Aja';
+    final nominal = parts.length > 2 && parts[2].isNotEmpty ? parts[2] : 'Terlampir';
+    final method = parts.length > 3 && parts[3].isNotEmpty ? parts[3] : 'Transfer';
 
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.background,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
+        color: AppColors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(18),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
         children: [
           Row(
             children: [
-              const Icon(Icons.receipt_long_rounded,
-                  size: 18, color: AppColors.primary),
+              const Icon(Icons.receipt_long_outlined, size: 18, color: AppColors.primary),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Pratinjau Bukti Transfer ($fileName)',
+                  'Bukti Transfer · $fileName',
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w700,
-                    fontSize: 13,
                     color: AppColors.textPrimary,
                   ),
                 ),
               ),
             ],
           ),
-          const Divider(height: 16),
-          Text('No. Referensi : $refCode',
-              style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
-          const SizedBox(height: 4),
-          Text('Pengirim      : $sender',
-              style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
-          const SizedBox(height: 4),
-          Text('Nominal       : $nominal',
-              style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  fontFamily: 'monospace')),
-          const SizedBox(height: 4),
-          Text('Tujuan        : $method',
-              style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 10),
+            child: Divider(height: 1),
+          ),
+          Text(
+            'No. Referensi : $refCode\n'
+            'Pengirim      : $sender\n'
+            'Nominal       : $nominal\n'
+            'Tujuan        : $method',
+            style: const TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 12,
+              height: 1.55,
+              color: AppColors.textPrimary,
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-Future<void> showZoomableProofDialog(
-  BuildContext context, {
-  required String proofDataUrl,
-  required String fileName,
-  required String title,
-}) {
-  return showDialog<void>(
-    context: context,
-    builder: (BuildContext ctx) => Dialog(
+class ZoomableProofDialog extends StatelessWidget {
+  const ZoomableProofDialog({
+    super.key,
+    required this.proofDataUrl,
+    required this.fileName,
+    required this.title,
+  });
+
+  final String proofDataUrl;
+  final String fileName;
+  final String title;
+
+  static Future<void> show(
+    BuildContext context, {
+    required String proofDataUrl,
+    required String fileName,
+    required String title,
+  }) {
+    return showDialog<void>(
+      context: context,
+      builder: (_) => ZoomableProofDialog(
+        proofDataUrl: proofDataUrl,
+        fileName: fileName,
+        title: title,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
       insetPadding: const EdgeInsets.all(16),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
                 Expanded(
                   child: Text(
                     title,
-                    style: Theme.of(context).textTheme.titleMedium,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
                 ),
                 IconButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
+                  onPressed: () => Navigator.of(context).pop(),
                   icon: const Icon(Icons.close),
                 ),
               ],
             ),
             const Text(
-              'Cubit / scroll untuk zoom bukti pembayaran.',
-              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              'Cubit atau geser gambar buat cek detail transfernya.',
+              style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
             ),
-            const SizedBox(height: 10),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 360),
-              child: InteractiveViewer(
-                minScale: 0.8,
-                maxScale: 4.0,
-                child: ProofImagePreview(
-                  proofDataUrl: proofDataUrl,
-                  fileName: fileName,
-                  height: 300,
+            const SizedBox(height: 14),
+            SizedBox(
+              height: 360,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: InteractiveViewer(
+                  minScale: 0.8,
+                  maxScale: 4.0,
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: ProofImagePreview(
+                        proofDataUrl: proofDataUrl,
+                        fileName: fileName,
+                        height: 320,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
           ],
         ),
       ),
-    ),
-  );
+    );
+  }
 }

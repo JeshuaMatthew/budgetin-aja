@@ -1,11 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import '../core/utils/format.dart';
 import '../data/app_database.dart';
-import '../data/finance_repository.dart';
 import '../data/providers.dart';
 import '../data/subscription_repository.dart';
-import '../notifications/notification_service.dart';
 import 'dashboard_providers.dart';
 import 'sync_providers.dart';
 
@@ -29,92 +26,83 @@ class AppNotificationItem {
   final String? actionLabel;
 }
 
-class NotificationController {
-  NotificationController(this._ref);
+final readNotificationIdsProvider = StateProvider<Set<String>>((ref) => <String>{});
+final budgetWarningEnabledProvider = StateProvider<bool>((ref) => true);
 
-  final Ref _ref;
+final appNotificationsProvider = Provider<List<AppNotificationItem>>((ref) {
+  final dashboard = ref.watch(dashboardProvider);
+  if (dashboard == null) return const [];
+  final pendingTx = ref.watch(pendingTransactionsProvider);
+  final allSubmissions = ref.watch(allSubmissionsProvider);
+  final transactions = ref.watch(transactionsProvider);
+  final cloud = ref.watch(firebaseSyncProvider);
+  final budgetWarningEnabled = ref.watch(budgetWarningEnabledProvider);
 
-  Future<void> syncForCurrentUser() async {
-    final int? userId = _ref.read(currentUserProvider);
-    if (userId == null) return;
-    final user = await _ref.read(profileRepositoryProvider).userById(userId);
-    await NotificationService.instance
-        .setDailyReminder(enabled: user.dailyReminder);
+  final list = <AppNotificationItem>[];
+  final now = DateTime.now();
+
+  if (dashboard.user.dailyReminder) {
+    final nowMinutes = now.hour * 60 + now.minute;
+    final scheduledMinutes =
+        dashboard.user.reminderHour * 60 + dashboard.user.reminderMinute;
+    final hasTxToday = transactions.any(
+      (t) =>
+          t.transactionDate.year == now.year &&
+          t.transactionDate.month == now.month &&
+          t.transactionDate.day == now.day,
+    );
+    if (nowMinutes >= scheduledMinutes && !hasTxToday) {
+      final hh = dashboard.user.reminderHour.toString().padLeft(2, '0');
+      final mm = dashboard.user.reminderMinute.toString().padLeft(2, '0');
+      list.add(
+        AppNotificationItem(
+          id: 'daily_reminder_${now.year}_${now.month}_${now.day}',
+          title: 'Sudah catat jajan hari ini?',
+          message:
+              'Pengingat jam $hh:$mm — kamu belum catat transaksi hari ini. Yuk catat sebentar biar hitungan harianmu pas!',
+          type: AppNotificationType.info,
+          route: '/transactions',
+          actionLabel: 'Catat Sekarang',
+        ),
+      );
+    }
   }
 
-  Future<void> setDailyReminder(bool enabled) async {
-    final int? userId = _ref.read(currentUserProvider);
-    if (userId == null) return;
-    await _ref.read(profileRepositoryProvider).setDailyReminder(userId, enabled);
-    await NotificationService.instance.setDailyReminder(enabled: enabled);
-  }
-
-  void markAsRead(String id) {
-    final Set<String> cur = _ref.read(readNotificationIdsProvider);
-    _ref.read(readNotificationIdsProvider.notifier).state = <String>{...cur, id};
-  }
-
-  void markAllAsRead() {
-    final List<AppNotificationItem> all = _ref.read(appNotificationsProvider);
-    final Set<String> cur = _ref.read(readNotificationIdsProvider);
-    _ref.read(readNotificationIdsProvider.notifier).state = <String>{
-      ...cur,
-      ...all.map((AppNotificationItem e) => e.id),
-    };
-  }
-}
-
-final Provider<NotificationController> notificationControllerProvider =
-    Provider<NotificationController>((Ref ref) => NotificationController(ref));
-
-final StateProvider<Set<String>> readNotificationIdsProvider =
-    StateProvider<Set<String>>((Ref ref) => <String>{});
-
-final Provider<List<AppNotificationItem>> appNotificationsProvider =
-    Provider<List<AppNotificationItem>>((Ref ref) {
-  final DashboardData? d = ref.watch(dashboardProvider).valueOrNull;
-  if (d == null) return const <AppNotificationItem>[];
-  final List<PendingTransaction> pending =
-      ref.watch(pendingTransactionsProvider);
-
-  final List<AppNotificationItem> list = <AppNotificationItem>[];
-
-  if (pending.isNotEmpty) {
-    final String sources =
-        pending.map((PendingTransaction p) => p.source).toSet().join(', ');
+  if (pendingTx.isNotEmpty) {
+    final sources = pendingTx.map((p) => p.source).toSet().join(', ');
     list.add(
       AppNotificationItem(
-        id: 'pending_detected_${pending.first.id}',
-        title: '${pending.length} Transaksi Terdeteksi Otomatis',
+        id: 'pending_detected_${pendingTx.first.id}',
+        title: '${pendingTx.length} Transaksi Siap Disimpan',
         message:
-            'Ada transaksi dari $sources sebesar ${Format.rupiah(pending.first.amount)} yang siap ditinjau dan disimpan.',
+            'Ada catatan dari $sources sebesar ${Format.rupiah(pendingTx.first.amount)} yang bisa langsung kamu cek.',
         type: AppNotificationType.info,
         route: '/sync',
-        actionLabel: 'Tinjau & Simpan',
+        actionLabel: 'Cek Sekarang',
       ),
     );
   }
 
-  for (final AccountWithBalance a in d.lowBalanceAccounts) {
+  for (final a in dashboard.lowBalanceAccounts) {
     if (a.isNegative) {
       list.add(
         AppNotificationItem(
           id: 'account_minus_${a.account.id}',
           title: 'Saldo ${a.account.name} Minus',
           message:
-              'Saldo akun saat ini ${Format.rupiah(a.balance)}. Pengeluaran melebihi saldo akun. Segera sesuaikan pencatatan atau lakukan top-up.',
+              'Saldo sekarang ${Format.rupiah(a.balance)}. Pengeluaranmu kelewat batas saldo. Cek lagi catatannya atau isi saldo ya.',
           type: AppNotificationType.risk,
           route: '/transactions/accounts',
-          actionLabel: 'Kelola Akun',
+          actionLabel: 'Cek Dompet',
         ),
       );
     } else if (a.isDepleted) {
       list.add(
         AppNotificationItem(
           id: 'account_depleted_${a.account.id}',
-          title: 'Saldo ${a.account.name} Habis',
+          title: 'Saldo ${a.account.name} Kosong',
           message:
-              'Saldo akun ${a.account.name} sudah Rp0. Isi saldo sebelum menggunakan akun ini untuk bertransaksi.',
+              'Saldo ${a.account.name} sekarang Rp0. Isi saldo dulu kalau mau dipakai transaksi lagi.',
           type: AppNotificationType.warning,
           route: '/transactions/accounts',
           actionLabel: 'Isi Saldo',
@@ -123,70 +111,83 @@ final Provider<List<AppNotificationItem>> appNotificationsProvider =
     }
   }
 
-  for (final BudgetProgress b in d.budgets) {
-    if (b.budget <= 0) continue;
-    if (b.isOver) {
-      list.add(
-        AppNotificationItem(
-          id: 'budget_over_${b.category.id}',
-          title: 'Budget ${b.category.name} Melebihi Batas',
-          message:
-              'Sudah terpakai ${Format.rupiah(b.actual)} dari budget ${Format.rupiah(b.budget)} (${Format.percent(b.percent)}).',
-          type: AppNotificationType.risk,
-          route: '/budget',
-          actionLabel: 'Atur Budget',
-        ),
-      );
-    } else if (b.percent >= 85) {
-      list.add(
-        AppNotificationItem(
-          id: 'budget_near_${b.category.id}',
-          title: 'Budget ${b.category.name} Hampir Habis',
-          message:
-              'Sudah terpakai ${Format.percent(b.percent)} (${Format.rupiah(b.actual)} / ${Format.rupiah(b.budget)}).',
-          type: AppNotificationType.warning,
-          route: '/budget',
-          actionLabel: 'Lihat Budget',
-        ),
-      );
+  if (budgetWarningEnabled) {
+    for (final b in dashboard.budgets) {
+      if (b.budget <= 0) continue;
+      if (b.isOver) {
+        list.add(
+          AppNotificationItem(
+            id: 'budget_over_${b.category.id}',
+            title: 'Budget ${b.category.name} Sudah Kelewat',
+            message:
+                'Udah kepakai ${Format.rupiah(b.actual)} dari jatah ${Format.rupiah(b.budget)} (${Format.percent(b.percent)}).',
+            type: AppNotificationType.risk,
+            route: '/budget',
+            actionLabel: 'Atur Budget',
+          ),
+        );
+      } else if (b.percent >= 85) {
+        list.add(
+          AppNotificationItem(
+            id: 'budget_near_${b.category.id}',
+            title: 'Budget ${b.category.name} Hampir Habis',
+            message:
+                'Udah kepakai ${Format.percent(b.percent)} (${Format.rupiah(b.actual)} / ${Format.rupiah(b.budget)}).',
+            type: AppNotificationType.warning,
+            route: '/budget',
+            actionLabel: 'Lihat Budget',
+          ),
+        );
+      }
     }
   }
 
-  if (d.forecast.dailyLimit > 0 && d.todayExpense > d.forecast.dailyLimit) {
+  if (dashboard.forecast.dailyLimit > 0 &&
+      dashboard.todayExpense > dashboard.forecast.dailyLimit) {
     list.add(
       AppNotificationItem(
         id: 'daily_limit_exceeded',
-        title: 'Pengeluaran Melebihi Batas Harian',
+        title: 'Belanja Hari Ini Lewat Batas Aman',
         message:
-            'Pengeluaran hari ini (${Format.rupiah(d.todayExpense)}) melebihi batas harian (${Format.rupiah(d.forecast.dailyLimit)}).',
+            'Hari ini kamu keluar ${Format.rupiah(dashboard.todayExpense)}, melebihi batas aman ${Format.rupiah(dashboard.forecast.dailyLimit)}.',
         type: AppNotificationType.warning,
         route: '/transactions',
-        actionLabel: 'Lihat Transaksi',
+        actionLabel: 'Lihat Catatan',
       ),
     );
   }
 
-  final SubscriptionTier tier = SubscriptionRepository.effectiveTier(d.user);
-  if (tier == SubscriptionTier.rejected) {
+  final tier = SubscriptionRepository.effectiveTier(dashboard.user);
+  if (tier == SubscriptionTier.pending) {
     list.add(
       AppNotificationItem(
-        id: 'sub_rejected_${d.user.id}',
-        title: 'Bukti Pembayaran Ditolak',
-        message: d.user.rejectionReason ??
-            'Silakan unggah ulang bukti transfer yang lebih jelas di halaman Langganan.',
-        type: AppNotificationType.risk,
+        id: 'sub_pending_${dashboard.user.id}',
+        title: 'Bukti Bayarmu Lagi Dicek',
+        message: 'Admin lagi memeriksa bukti transfermu, tunggu sebentar ya.',
+        type: AppNotificationType.info,
         route: '/subscription',
-        actionLabel: 'Unggah Ulang',
+        actionLabel: 'Lihat Status',
       ),
     );
-  } else if (tier == SubscriptionTier.premium &&
-      d.user.premiumExpiresAt != null) {
+  } else if (tier == SubscriptionTier.rejected) {
     list.add(
       AppNotificationItem(
-        id: 'sub_premium_${d.user.id}',
-        title: 'Langganan Premium Aktif',
+        id: 'sub_rejected_${dashboard.user.id}',
+        title: 'Bukti Pembayaran Belum Cocok',
+        message: dashboard.user.rejectionReason ??
+            'Yuk kirim ulang foto bukti transfer yang lebih jelas di halaman Paket.',
+        type: AppNotificationType.risk,
+        route: '/subscription',
+        actionLabel: 'Kirim Ulang',
+      ),
+    );
+  } else if (tier == SubscriptionTier.premium && dashboard.user.premiumExpiresAt != null) {
+    list.add(
+      AppNotificationItem(
+        id: 'sub_premium_${dashboard.user.id}',
+        title: 'Paket Premiummu Aktif',
         message:
-            'Akses kuota AI 50/hari aktif hingga ${Format.date(d.user.premiumExpiresAt!)}.',
+            'Nikmati batas catat struk & suara 50 kali/hari sampai ${Format.date(dashboard.user.premiumExpiresAt!)}.',
         type: AppNotificationType.info,
         route: '/subscription',
         actionLabel: 'Lihat Paket',
@@ -194,22 +195,18 @@ final Provider<List<AppNotificationItem>> appNotificationsProvider =
     );
   }
 
-  final List<PaymentSubmission> allSubs =
-      ref.watch(allPaymentSubmissionsProvider).valueOrNull ??
-          const <PaymentSubmission>[];
-  final int pendingAdminCount = allSubs
-      .where((PaymentSubmission s) => s.status == PaymentStatus.pending.value)
-      .length;
-  if (pendingAdminCount > 0) {
+  final canSeeAdminQueue = !cloud.isSignedIn || cloud.isFirebaseAdmin;
+  final pendingAdminCount =
+      allSubmissions.where((s) => s.status == PaymentStatus.pending.code).length;
+  if (canSeeAdminQueue && pendingAdminCount > 0) {
     list.add(
       AppNotificationItem(
         id: 'admin_pending_queue_$pendingAdminCount',
-        title: '$pendingAdminCount Bukti Bayar Menunggu Verifikasi Admin',
-        message:
-            'Ada pengajuan langganan di antrean Panel Verifikasi Admin lokal.',
+        title: '$pendingAdminCount Bukti Bayar Menunggu Dicek',
+        message: 'Ada bukti transfer baru yang menunggu dicek di halaman verifikasi admin.',
         type: AppNotificationType.info,
         route: '/admin',
-        actionLabel: 'Buka Panel Admin',
+        actionLabel: 'Buka Verifikasi',
       ),
     );
   }
@@ -217,8 +214,8 @@ final Provider<List<AppNotificationItem>> appNotificationsProvider =
   return list;
 });
 
-final Provider<int> unreadNotificationCountProvider = Provider<int>((Ref ref) {
-  final List<AppNotificationItem> all = ref.watch(appNotificationsProvider);
-  final Set<String> read = ref.watch(readNotificationIdsProvider);
-  return all.where((AppNotificationItem n) => !read.contains(n.id)).length;
+final unreadNotificationCountProvider = Provider<int>((ref) {
+  final items = ref.watch(appNotificationsProvider);
+  final readIds = ref.watch(readNotificationIdsProvider);
+  return items.where((n) => !readIds.contains(n.id)).length;
 });

@@ -1,0 +1,226 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized admin account permitted to verify payment proofs and view KPIs.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "label": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["uid", "email", "label", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Student user profile, onboarding preferences, AI quota counter, and subscription state.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "onboarded": { "type": "boolean" },
+        "status": { "type": "string", "maxLength": 60 },
+        "monthlyIncome": { "type": "integer" },
+        "moneySources": { "type": "array" },
+        "financialGoals": { "type": "array" },
+        "dailyReminder": { "type": "boolean" },
+        "reminderHour": { "type": "integer" },
+        "reminderMinute": { "type": "integer" },
+        "privacyConsentAccepted": { "type": "boolean" },
+        "subscriptionTier": {
+          "type": "string",
+          "enum": ["FREE", "TRIAL", "PENDING", "PREMIUM", "REJECTED"]
+        },
+        "trialUsed": { "type": "boolean" },
+        "trialStartedAt": { "type": "string", "maxLength": 64 },
+        "premiumExpiresAt": { "type": "string", "maxLength": 64 },
+        "aiQuotaUsedToday": { "type": "integer" },
+        "aiQuotaDateKey": { "type": "string", "maxLength": 20 },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": [
+        "uid",
+        "name",
+        "email",
+        "onboarded",
+        "monthlyIncome",
+        "dailyReminder",
+        "privacyConsentAccepted",
+        "subscriptionTier",
+        "trialUsed",
+        "aiQuotaUsedToday",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AccountRecord": {
+      "title": "AccountRecord",
+      "description": "Synced wallet, cash, or bank account belonging to a Trial/Premium student.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "type": { "type": "string", "enum": ["CASH", "BANK", "EWALLET", "OTHER"] },
+        "openingBalance": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "uid", "name", "type", "openingBalance", "createdAt"]
+    },
+    "CategoryRecord": {
+      "title": "CategoryRecord",
+      "description": "Synced income or expense category belonging to a Trial/Premium student.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "type": { "type": "string", "enum": ["INCOME", "EXPENSE"] },
+        "icon": { "type": "string", "maxLength": 40 },
+        "colorIndex": { "type": "integer" }
+      },
+      "required": ["id", "uid", "name", "type", "icon", "colorIndex"]
+    },
+    "TransactionRecord": {
+      "title": "TransactionRecord",
+      "description": "Synced financial transaction belonging to a Trial/Premium student.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "accountId": { "type": "integer" },
+        "categoryId": { "type": "integer" },
+        "type": { "type": "string", "enum": ["INCOME", "EXPENSE"] },
+        "amount": { "type": "integer" },
+        "transactionDate": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "uid", "accountId", "categoryId", "type", "amount", "transactionDate", "createdAt"]
+    },
+    "BudgetRecord": {
+      "title": "BudgetRecord",
+      "description": "Monthly category budget target for a Trial/Premium student.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "categoryId": { "type": "integer" },
+        "monthKey": { "type": "integer" },
+        "amount": { "type": "integer" }
+      },
+      "required": ["id", "uid", "categoryId", "monthKey", "amount"]
+    },
+    "SavingsGoalRecord": {
+      "title": "SavingsGoalRecord",
+      "description": "Savings target tracked by a Trial/Premium student.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "targetAmount": { "type": "integer" },
+        "currentAmount": { "type": "integer" },
+        "targetDate": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "uid", "name", "targetAmount", "currentAmount", "createdAt"]
+    },
+    "PaymentSubmission": {
+      "title": "PaymentSubmission",
+      "description": "Manual subscription payment proof submitted by a user and reviewed by an Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "userEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "planId": { "type": "string", "enum": ["MONTHLY", "SEMESTER"] },
+        "planLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "amount": { "type": "integer" },
+        "paymentMethod": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "proofImageDataUrl": { "type": "string", "minLength": 1, "maxLength": 500000 },
+        "proofFileName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "note": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "submittedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "reviewedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "reviewedBy": { "type": "string", "maxLength": 120 }
+      },
+      "required": [
+        "id",
+        "uid",
+        "userName",
+        "userEmail",
+        "planId",
+        "planLabel",
+        "amount",
+        "paymentMethod",
+        "proofImageDataUrl",
+        "proofFileName",
+        "status",
+        "submittedAt"
+      ]
+    },
+    "VerificationAuditLog": {
+      "title": "VerificationAuditLog",
+      "description": "Immutable admin verification audit log for subscription approvals and rejections.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "submissionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "action": { "type": "string", "enum": ["APPROVED", "REJECTED"] },
+        "adminUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "adminLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "reason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "submissionId", "uid", "userName", "action", "adminUid", "adminLabel", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized administrator registry."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile, trial state, daily AI quota, and subscription tier."
+    },
+    "/users/{uid}/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/AccountRecord" },
+      "description": "Cloud-synced wallets and bank accounts for Trial/Premium users."
+    },
+    "/users/{uid}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/CategoryRecord" },
+      "description": "Cloud-synced categories for Trial/Premium users."
+    },
+    "/users/{uid}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/TransactionRecord" },
+      "description": "Cloud-synced transactions for Trial/Premium users."
+    },
+    "/users/{uid}/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/BudgetRecord" },
+      "description": "Cloud-synced monthly budgets for Trial/Premium users."
+    },
+    "/users/{uid}/savingsGoals/{goalId}": {
+      "schema": { "$ref": "#/entities/SavingsGoalRecord" },
+      "description": "Cloud-synced savings goals for Trial/Premium users."
+    },
+    "/paymentSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/PaymentSubmission" },
+      "description": "Manual payment proof submissions queued for real-time Admin verification."
+    },
+    "/verificationLogs/{logId}": {
+      "schema": { "$ref": "#/entities/VerificationAuditLog" },
+      "description": "Immutable audit trail of Admin approval/rejection decisions."
+    }
+  }
+}

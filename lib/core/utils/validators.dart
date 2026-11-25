@@ -1,7 +1,7 @@
 class Validators {
   Validators._();
 
-  static String? required(String? value, {String field = 'Kolom ini'}) {
+  static String? requiredField(String? value, [String field = 'Kolom ini']) {
     if (value == null || value.trim().isEmpty) {
       return '$field wajib diisi.';
     }
@@ -16,7 +16,7 @@ class Validators {
   }
 
   static String? email(String? value) {
-    final String v = (value ?? '').trim();
+    final v = (value ?? '').trim();
     if (v.isEmpty) return 'Email wajib diisi.';
     if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(v)) {
       return 'Format email tidak valid.';
@@ -32,16 +32,16 @@ class Validators {
   }
 
   static String? amount(String? value) {
-    final int? parsed = parseInt(value);
+    final parsed = parseAmountInt(value);
     if (parsed == null || parsed <= 0) {
       return 'Masukkan nominal lebih dari 0.';
     }
     return null;
   }
 
-  static int? parseInt(String? value) {
+  static int? parseAmountInt(String? value) {
     if (value == null) return null;
-    final String digits = value.replaceAll(RegExp(r'[^0-9]'), '');
+    final digits = value.replaceAll(RegExp(r'[^0-9]'), '');
     if (digits.isEmpty) return null;
     return int.tryParse(digits);
   }

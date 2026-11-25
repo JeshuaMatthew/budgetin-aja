@@ -1,104 +1,74 @@
-import 'dart:async';
 import 'dart:convert';
-
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
 import 'default_categories.dart';
 
-enum TxType {
-  income('INCOME'),
-  expense('EXPENSE');
-
-  const TxType(this.value);
-  final String value;
-
-  static TxType fromValue(String v) =>
-      v == 'INCOME' ? TxType.income : TxType.expense;
+class TxType {
+  static const String income = 'INCOME';
+  static const String expense = 'EXPENSE';
 }
 
-enum CategoryType {
-  income('INCOME'),
-  expense('EXPENSE');
-
-  const CategoryType(this.value);
-  final String value;
-
-  static CategoryType fromValue(String v) =>
-      v == 'INCOME' ? CategoryType.income : CategoryType.expense;
+class CategoryType {
+  static const String income = 'INCOME';
+  static const String expense = 'EXPENSE';
 }
 
 enum AccountType {
   cash('CASH', 'Tunai'),
   bank('BANK', 'Rekening Bank'),
-  eWallet('EWALLET', 'E-Wallet'),
+  ewallet('EWALLET', 'E-Wallet'),
   other('OTHER', 'Lainnya');
 
-  const AccountType(this.value, this.label);
-  final String value;
+  const AccountType(this.code, this.label);
+  final String code;
   final String label;
 
-  static AccountType fromValue(String v) {
+  static AccountType fromCode(String code) {
     return AccountType.values.firstWhere(
-      (AccountType t) => t.value == v,
-      orElse: () => AccountType.cash,
+      (e) => e.code == code,
+      orElse: () => AccountType.other,
     );
   }
 }
 
 enum SubscriptionTier {
   free('FREE', 'Gratis'),
-  trial('TRIAL', 'Uji Coba 7 Hari'),
-  pending('PENDING', 'Menunggu Verifikasi'),
+  trial('TRIAL', 'Coba Gratis 7 Hari'),
+  pending('PENDING', 'Menunggu Dicek'),
   premium('PREMIUM', 'Premium'),
-  rejected('REJECTED', 'Ditolak');
+  rejected('REJECTED', 'Perlu Kirim Ulang');
 
-  const SubscriptionTier(this.value, this.label);
-  final String value;
+  const SubscriptionTier(this.code, this.label);
+  final String code;
   final String label;
-
-  static SubscriptionTier fromValue(String v) {
-    return SubscriptionTier.values.firstWhere(
-      (SubscriptionTier t) => t.value == v,
-      orElse: () => SubscriptionTier.free,
-    );
-  }
 }
 
 enum PaymentStatus {
-  pending('PENDING', 'Menunggu Verifikasi'),
+  pending('PENDING', 'Menunggu Dicek'),
   approved('APPROVED', 'Disetujui'),
   rejected('REJECTED', 'Ditolak');
 
-  const PaymentStatus(this.value, this.label);
-  final String value;
+  const PaymentStatus(this.code, this.label);
+  final String code;
   final String label;
 
-  static PaymentStatus fromValue(String v) {
+  static PaymentStatus fromCode(String code) {
     return PaymentStatus.values.firstWhere(
-      (PaymentStatus s) => s.value == v,
+      (e) => e.code == code,
       orElse: () => PaymentStatus.pending,
     );
   }
 }
 
-enum SubscriptionPlan {
-  monthly('MONTHLY', 'Paket Bulanan', 19000, 30, 'Rp19.000 / 30 hari'),
-  semester(
-    'SEMESTER',
-    'Paket Semesteran',
-    89000,
-    180,
-    'Rp89.000 / 6 bulan (Hemat 22%)',
-  );
-
-  const SubscriptionPlan(
-    this.id,
-    this.label,
-    this.price,
-    this.durationDays,
-    this.subtitle,
-  );
+class SubscriptionPlanInfo {
+  const SubscriptionPlanInfo({
+    required this.id,
+    required this.label,
+    required this.price,
+    required this.durationDays,
+    required this.subtitle,
+  });
 
   final String id;
   final String label;
@@ -106,38 +76,56 @@ enum SubscriptionPlan {
   final int durationDays;
   final String subtitle;
 
-  static SubscriptionPlan fromId(String id) {
-    return SubscriptionPlan.values.firstWhere(
-      (SubscriptionPlan p) => p.id == id,
-      orElse: () => SubscriptionPlan.monthly,
-    );
+  static const List<SubscriptionPlanInfo> plans = [
+    SubscriptionPlanInfo(
+      id: 'MONTHLY',
+      label: 'Paket Bulanan',
+      price: 19000,
+      durationDays: 30,
+      subtitle: 'Rp19.000 / 30 hari',
+    ),
+    SubscriptionPlanInfo(
+      id: 'SEMESTER',
+      label: 'Paket Semesteran',
+      price: 89000,
+      durationDays: 180,
+      subtitle: 'Rp89.000 / 6 bulan (Hemat 22%)',
+    ),
+  ];
+
+  static SubscriptionPlanInfo byId(String id) {
+    return plans.firstWhere((p) => p.id == id, orElse: () => plans.first);
   }
 }
 
-class User {
-  const User({
+class AppUser {
+  const AppUser({
     required this.id,
+    this.firebaseUid,
     required this.name,
     required this.email,
     required this.passwordHash,
-    this.onboarded = false,
+    required this.onboarded,
     this.status,
-    this.monthlyIncome = 0,
-    this.moneySources = const <String>[],
-    this.financialGoals = const <String>[],
-    this.dailyReminder = true,
-    this.privacyConsentAccepted = false,
-    this.subscriptionTier = 'FREE',
-    this.trialUsed = false,
+    required this.monthlyIncome,
+    required this.moneySources,
+    required this.financialGoals,
+    required this.dailyReminder,
+    this.reminderHour = 20,
+    this.reminderMinute = 0,
+    required this.privacyConsentAccepted,
+    required this.subscriptionTier,
+    required this.trialUsed,
     this.trialStartedAt,
     this.premiumExpiresAt,
-    this.aiQuotaUsedToday = 0,
+    required this.aiQuotaUsedToday,
     this.aiQuotaDateKey,
     this.rejectionReason,
     required this.createdAt,
   });
 
   final int id;
+  final String? firebaseUid;
   final String name;
   final String email;
   final String passwordHash;
@@ -147,6 +135,8 @@ class User {
   final List<String> moneySources;
   final List<String> financialGoals;
   final bool dailyReminder;
+  final int reminderHour;
+  final int reminderMinute;
   final bool privacyConsentAccepted;
   final String subscriptionTier;
   final bool trialUsed;
@@ -157,7 +147,10 @@ class User {
   final String? rejectionReason;
   final DateTime createdAt;
 
-  User copyWith({
+  bool get isFirebaseBacked => firebaseUid != null && firebaseUid!.isNotEmpty;
+
+  AppUser copyWith({
+    String? firebaseUid,
     String? name,
     String? email,
     String? passwordHash,
@@ -167,11 +160,12 @@ class User {
     List<String>? moneySources,
     List<String>? financialGoals,
     bool? dailyReminder,
+    int? reminderHour,
+    int? reminderMinute,
     bool? privacyConsentAccepted,
     String? subscriptionTier,
     bool? trialUsed,
     DateTime? trialStartedAt,
-    bool clearTrialStartedAt = false,
     DateTime? premiumExpiresAt,
     bool clearPremiumExpiresAt = false,
     int? aiQuotaUsedToday,
@@ -179,8 +173,9 @@ class User {
     String? rejectionReason,
     bool clearRejectionReason = false,
   }) {
-    return User(
+    return AppUser(
       id: id,
+      firebaseUid: firebaseUid ?? this.firebaseUid,
       name: name ?? this.name,
       email: email ?? this.email,
       passwordHash: passwordHash ?? this.passwordHash,
@@ -190,26 +185,25 @@ class User {
       moneySources: moneySources ?? this.moneySources,
       financialGoals: financialGoals ?? this.financialGoals,
       dailyReminder: dailyReminder ?? this.dailyReminder,
-      privacyConsentAccepted:
-          privacyConsentAccepted ?? this.privacyConsentAccepted,
+      reminderHour: reminderHour ?? this.reminderHour,
+      reminderMinute: reminderMinute ?? this.reminderMinute,
+      privacyConsentAccepted: privacyConsentAccepted ?? this.privacyConsentAccepted,
       subscriptionTier: subscriptionTier ?? this.subscriptionTier,
       trialUsed: trialUsed ?? this.trialUsed,
-      trialStartedAt:
-          clearTrialStartedAt ? null : (trialStartedAt ?? this.trialStartedAt),
+      trialStartedAt: trialStartedAt ?? this.trialStartedAt,
       premiumExpiresAt: clearPremiumExpiresAt
           ? null
           : (premiumExpiresAt ?? this.premiumExpiresAt),
       aiQuotaUsedToday: aiQuotaUsedToday ?? this.aiQuotaUsedToday,
       aiQuotaDateKey: aiQuotaDateKey ?? this.aiQuotaDateKey,
-      rejectionReason: clearRejectionReason
-          ? null
-          : (rejectionReason ?? this.rejectionReason),
+      rejectionReason: clearRejectionReason ? null : (rejectionReason ?? this.rejectionReason),
       createdAt: createdAt,
     );
   }
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
+  Map<String, dynamic> toJson() => {
         'id': id,
+        'firebaseUid': firebaseUid,
         'name': name,
         'email': email,
         'passwordHash': passwordHash,
@@ -219,6 +213,8 @@ class User {
         'moneySources': moneySources,
         'financialGoals': financialGoals,
         'dailyReminder': dailyReminder,
+        'reminderHour': reminderHour,
+        'reminderMinute': reminderMinute,
         'privacyConsentAccepted': privacyConsentAccepted,
         'subscriptionTier': subscriptionTier,
         'trialUsed': trialUsed,
@@ -230,40 +226,38 @@ class User {
         'createdAt': createdAt.toIso8601String(),
       };
 
-  factory User.fromJson(Map<String, dynamic> j) => User(
-        id: j['id'] as int,
-        name: j['name'] as String,
-        email: j['email'] as String,
-        passwordHash: j['passwordHash'] as String,
-        onboarded: j['onboarded'] as bool? ?? false,
-        status: j['status'] as String?,
-        monthlyIncome: j['monthlyIncome'] as int? ?? 0,
-        moneySources: (j['moneySources'] as List<dynamic>? ?? const <dynamic>[])
-            .map((dynamic e) => e.toString())
-            .toList(),
-        financialGoals:
-            (j['financialGoals'] as List<dynamic>? ?? const <dynamic>[])
-                .map((dynamic e) => e.toString())
-                .toList(),
-        dailyReminder: j['dailyReminder'] as bool? ?? true,
-        privacyConsentAccepted: j['privacyConsentAccepted'] as bool? ?? false,
-        subscriptionTier: j['subscriptionTier'] as String? ?? 'FREE',
-        trialUsed: j['trialUsed'] as bool? ?? false,
-        trialStartedAt: j['trialStartedAt'] == null
-            ? null
-            : DateTime.parse(j['trialStartedAt'] as String),
-        premiumExpiresAt: j['premiumExpiresAt'] == null
-            ? null
-            : DateTime.parse(j['premiumExpiresAt'] as String),
-        aiQuotaUsedToday: j['aiQuotaUsedToday'] as int? ?? 0,
-        aiQuotaDateKey: j['aiQuotaDateKey'] as String?,
-        rejectionReason: j['rejectionReason'] as String?,
-        createdAt: DateTime.parse(j['createdAt'] as String),
+  factory AppUser.fromJson(Map<String, dynamic> m) => AppUser(
+        id: m['id'] as int,
+        firebaseUid: m['firebaseUid'] as String?,
+        name: m['name'] as String,
+        email: m['email'] as String,
+        passwordHash: m['passwordHash'] as String,
+        onboarded: m['onboarded'] as bool? ?? false,
+        status: m['status'] as String?,
+        monthlyIncome: (m['monthlyIncome'] as num?)?.toInt() ?? 0,
+        moneySources: List<String>.from(m['moneySources'] as List? ?? const []),
+        financialGoals: List<String>.from(m['financialGoals'] as List? ?? const []),
+        dailyReminder: m['dailyReminder'] as bool? ?? true,
+        reminderHour: (m['reminderHour'] as num?)?.toInt() ?? 20,
+        reminderMinute: (m['reminderMinute'] as num?)?.toInt() ?? 0,
+        privacyConsentAccepted: m['privacyConsentAccepted'] as bool? ?? false,
+        subscriptionTier: m['subscriptionTier'] as String? ?? 'FREE',
+        trialUsed: m['trialUsed'] as bool? ?? false,
+        trialStartedAt: m['trialStartedAt'] != null
+            ? DateTime.tryParse(m['trialStartedAt'] as String)
+            : null,
+        premiumExpiresAt: m['premiumExpiresAt'] != null
+            ? DateTime.tryParse(m['premiumExpiresAt'] as String)
+            : null,
+        aiQuotaUsedToday: (m['aiQuotaUsedToday'] as num?)?.toInt() ?? 0,
+        aiQuotaDateKey: m['aiQuotaDateKey'] as String?,
+        rejectionReason: m['rejectionReason'] as String?,
+        createdAt: DateTime.tryParse(m['createdAt'] as String? ?? '') ?? DateTime.now(),
       );
 }
 
-class Account {
-  const Account({
+class AccountModel {
+  const AccountModel({
     required this.id,
     required this.userId,
     required this.name,
@@ -279,22 +273,16 @@ class Account {
   final int openingBalance;
   final DateTime createdAt;
 
-  Account copyWith({
-    String? name,
-    String? type,
-    int? openingBalance,
-  }) {
-    return Account(
-      id: id,
-      userId: userId,
-      name: name ?? this.name,
-      type: type ?? this.type,
-      openingBalance: openingBalance ?? this.openingBalance,
-      createdAt: createdAt,
-    );
-  }
+  AccountModel copyWith({String? name, String? type, int? openingBalance}) => AccountModel(
+        id: id,
+        userId: userId,
+        name: name ?? this.name,
+        type: type ?? this.type,
+        openingBalance: openingBalance ?? this.openingBalance,
+        createdAt: createdAt,
+      );
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
+  Map<String, dynamic> toJson() => {
         'id': id,
         'userId': userId,
         'name': name,
@@ -303,18 +291,18 @@ class Account {
         'createdAt': createdAt.toIso8601String(),
       };
 
-  factory Account.fromJson(Map<String, dynamic> j) => Account(
-        id: j['id'] as int,
-        userId: j['userId'] as int,
-        name: j['name'] as String,
-        type: j['type'] as String,
-        openingBalance: j['openingBalance'] as int? ?? 0,
-        createdAt: DateTime.parse(j['createdAt'] as String),
+  factory AccountModel.fromJson(Map<String, dynamic> m) => AccountModel(
+        id: m['id'] as int,
+        userId: m['userId'] as int,
+        name: m['name'] as String,
+        type: m['type'] as String,
+        openingBalance: (m['openingBalance'] as num?)?.toInt() ?? 0,
+        createdAt: DateTime.tryParse(m['createdAt'] as String? ?? '') ?? DateTime.now(),
       );
 }
 
-class Category {
-  const Category({
+class CategoryModel {
+  const CategoryModel({
     required this.id,
     required this.userId,
     required this.name,
@@ -330,7 +318,7 @@ class Category {
   final String icon;
   final int colorIndex;
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
+  Map<String, dynamic> toJson() => {
         'id': id,
         'userId': userId,
         'name': name,
@@ -339,18 +327,18 @@ class Category {
         'colorIndex': colorIndex,
       };
 
-  factory Category.fromJson(Map<String, dynamic> j) => Category(
-        id: j['id'] as int,
-        userId: j['userId'] as int,
-        name: j['name'] as String,
-        type: j['type'] as String,
-        icon: j['icon'] as String? ?? 'category',
-        colorIndex: j['colorIndex'] as int? ?? 0,
+  factory CategoryModel.fromJson(Map<String, dynamic> m) => CategoryModel(
+        id: m['id'] as int,
+        userId: m['userId'] as int,
+        name: m['name'] as String,
+        type: m['type'] as String,
+        icon: m['icon'] as String? ?? 'category',
+        colorIndex: (m['colorIndex'] as num?)?.toInt() ?? 0,
       );
 }
 
-class Transaction {
-  const Transaction({
+class TransactionModel {
+  const TransactionModel({
     required this.id,
     required this.userId,
     required this.accountId,
@@ -372,28 +360,28 @@ class Transaction {
   final String? description;
   final DateTime createdAt;
 
-  Transaction copyWith({
+  TransactionModel copyWith({
     int? accountId,
     int? categoryId,
     String? type,
     int? amount,
     DateTime? transactionDate,
     String? description,
-  }) {
-    return Transaction(
-      id: id,
-      userId: userId,
-      accountId: accountId ?? this.accountId,
-      categoryId: categoryId ?? this.categoryId,
-      type: type ?? this.type,
-      amount: amount ?? this.amount,
-      transactionDate: transactionDate ?? this.transactionDate,
-      description: description ?? this.description,
-      createdAt: createdAt,
-    );
-  }
+    bool clearDescription = false,
+  }) =>
+      TransactionModel(
+        id: id,
+        userId: userId,
+        accountId: accountId ?? this.accountId,
+        categoryId: categoryId ?? this.categoryId,
+        type: type ?? this.type,
+        amount: amount ?? this.amount,
+        transactionDate: transactionDate ?? this.transactionDate,
+        description: clearDescription ? null : (description ?? this.description),
+        createdAt: createdAt,
+      );
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
+  Map<String, dynamic> toJson() => {
         'id': id,
         'userId': userId,
         'accountId': accountId,
@@ -405,21 +393,21 @@ class Transaction {
         'createdAt': createdAt.toIso8601String(),
       };
 
-  factory Transaction.fromJson(Map<String, dynamic> j) => Transaction(
-        id: j['id'] as int,
-        userId: j['userId'] as int,
-        accountId: j['accountId'] as int,
-        categoryId: j['categoryId'] as int,
-        type: j['type'] as String,
-        amount: j['amount'] as int,
-        transactionDate: DateTime.parse(j['transactionDate'] as String),
-        description: j['description'] as String?,
-        createdAt: DateTime.parse(j['createdAt'] as String),
+  factory TransactionModel.fromJson(Map<String, dynamic> m) => TransactionModel(
+        id: m['id'] as int,
+        userId: m['userId'] as int,
+        accountId: m['accountId'] as int,
+        categoryId: m['categoryId'] as int,
+        type: m['type'] as String,
+        amount: (m['amount'] as num).toInt(),
+        transactionDate: DateTime.tryParse(m['transactionDate'] as String? ?? '') ?? DateTime.now(),
+        description: m['description'] as String?,
+        createdAt: DateTime.tryParse(m['createdAt'] as String? ?? '') ?? DateTime.now(),
       );
 }
 
-class Budget {
-  const Budget({
+class BudgetModel {
+  const BudgetModel({
     required this.id,
     required this.userId,
     required this.categoryId,
@@ -433,17 +421,15 @@ class Budget {
   final int monthKey;
   final int amount;
 
-  Budget copyWith({int? amount}) {
-    return Budget(
-      id: id,
-      userId: userId,
-      categoryId: categoryId,
-      monthKey: monthKey,
-      amount: amount ?? this.amount,
-    );
-  }
+  BudgetModel copyWith({int? amount}) => BudgetModel(
+        id: id,
+        userId: userId,
+        categoryId: categoryId,
+        monthKey: monthKey,
+        amount: amount ?? this.amount,
+      );
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
+  Map<String, dynamic> toJson() => {
         'id': id,
         'userId': userId,
         'categoryId': categoryId,
@@ -451,17 +437,17 @@ class Budget {
         'amount': amount,
       };
 
-  factory Budget.fromJson(Map<String, dynamic> j) => Budget(
-        id: j['id'] as int,
-        userId: j['userId'] as int,
-        categoryId: j['categoryId'] as int,
-        monthKey: j['monthKey'] as int,
-        amount: j['amount'] as int,
+  factory BudgetModel.fromJson(Map<String, dynamic> m) => BudgetModel(
+        id: m['id'] as int,
+        userId: m['userId'] as int,
+        categoryId: m['categoryId'] as int,
+        monthKey: (m['monthKey'] as num).toInt(),
+        amount: (m['amount'] as num).toInt(),
       );
 }
 
-class SavingsGoal {
-  const SavingsGoal({
+class SavingsGoalModel {
+  const SavingsGoalModel({
     required this.id,
     required this.userId,
     required this.name,
@@ -479,25 +465,24 @@ class SavingsGoal {
   final DateTime? targetDate;
   final DateTime createdAt;
 
-  SavingsGoal copyWith({
+  SavingsGoalModel copyWith({
     String? name,
     int? targetAmount,
     int? currentAmount,
     DateTime? targetDate,
     bool clearTargetDate = false,
-  }) {
-    return SavingsGoal(
-      id: id,
-      userId: userId,
-      name: name ?? this.name,
-      targetAmount: targetAmount ?? this.targetAmount,
-      currentAmount: currentAmount ?? this.currentAmount,
-      targetDate: clearTargetDate ? null : (targetDate ?? this.targetDate),
-      createdAt: createdAt,
-    );
-  }
+  }) =>
+      SavingsGoalModel(
+        id: id,
+        userId: userId,
+        name: name ?? this.name,
+        targetAmount: targetAmount ?? this.targetAmount,
+        currentAmount: currentAmount ?? this.currentAmount,
+        targetDate: clearTargetDate ? null : (targetDate ?? this.targetDate),
+        createdAt: createdAt,
+      );
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
+  Map<String, dynamic> toJson() => {
         'id': id,
         'userId': userId,
         'name': name,
@@ -507,22 +492,24 @@ class SavingsGoal {
         'createdAt': createdAt.toIso8601String(),
       };
 
-  factory SavingsGoal.fromJson(Map<String, dynamic> j) => SavingsGoal(
-        id: j['id'] as int,
-        userId: j['userId'] as int,
-        name: j['name'] as String,
-        targetAmount: j['targetAmount'] as int,
-        currentAmount: j['currentAmount'] as int? ?? 0,
-        targetDate: j['targetDate'] == null
-            ? null
-            : DateTime.parse(j['targetDate'] as String),
-        createdAt: DateTime.parse(j['createdAt'] as String),
+  factory SavingsGoalModel.fromJson(Map<String, dynamic> m) => SavingsGoalModel(
+        id: m['id'] as int,
+        userId: m['userId'] as int,
+        name: m['name'] as String,
+        targetAmount: (m['targetAmount'] as num).toInt(),
+        currentAmount: (m['currentAmount'] as num?)?.toInt() ?? 0,
+        targetDate: m['targetDate'] != null
+            ? DateTime.tryParse(m['targetDate'] as String)
+            : null,
+        createdAt: DateTime.tryParse(m['createdAt'] as String? ?? '') ?? DateTime.now(),
       );
 }
 
-class PaymentSubmission {
-  const PaymentSubmission({
+class PaymentSubmissionModel {
+  const PaymentSubmissionModel({
     required this.id,
+    this.remoteDocId,
+    this.firebaseUid,
     required this.userId,
     required this.userName,
     required this.userEmail,
@@ -541,6 +528,8 @@ class PaymentSubmission {
   });
 
   final int id;
+  final String? remoteDocId;
+  final String? firebaseUid;
   final int userId;
   final String userName;
   final String userEmail;
@@ -557,37 +546,40 @@ class PaymentSubmission {
   final DateTime? reviewedAt;
   final String? reviewedBy;
 
-  PaymentSubmission copyWith({
+  PaymentSubmissionModel copyWith({
+    String? remoteDocId,
+    String? firebaseUid,
     String? status,
     String? rejectionReason,
     bool clearRejectionReason = false,
     DateTime? reviewedAt,
     String? reviewedBy,
-  }) {
-    return PaymentSubmission(
-      id: id,
-      userId: userId,
-      userName: userName,
-      userEmail: userEmail,
-      planId: planId,
-      planLabel: planLabel,
-      amount: amount,
-      paymentMethod: paymentMethod,
-      proofImageDataUrl: proofImageDataUrl,
-      proofFileName: proofFileName,
-      note: note,
-      status: status ?? this.status,
-      rejectionReason: clearRejectionReason
-          ? null
-          : (rejectionReason ?? this.rejectionReason),
-      submittedAt: submittedAt,
-      reviewedAt: reviewedAt ?? this.reviewedAt,
-      reviewedBy: reviewedBy ?? this.reviewedBy,
-    );
-  }
+  }) =>
+      PaymentSubmissionModel(
+        id: id,
+        remoteDocId: remoteDocId ?? this.remoteDocId,
+        firebaseUid: firebaseUid ?? this.firebaseUid,
+        userId: userId,
+        userName: userName,
+        userEmail: userEmail,
+        planId: planId,
+        planLabel: planLabel,
+        amount: amount,
+        paymentMethod: paymentMethod,
+        proofImageDataUrl: proofImageDataUrl,
+        proofFileName: proofFileName,
+        note: note,
+        status: status ?? this.status,
+        rejectionReason: clearRejectionReason ? null : (rejectionReason ?? this.rejectionReason),
+        submittedAt: submittedAt,
+        reviewedAt: reviewedAt ?? this.reviewedAt,
+        reviewedBy: reviewedBy ?? this.reviewedBy,
+      );
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
+  Map<String, dynamic> toJson() => {
         'id': id,
+        'remoteDocId': remoteDocId,
+        'firebaseUid': firebaseUid,
         'userId': userId,
         'userName': userName,
         'userEmail': userEmail,
@@ -605,32 +597,34 @@ class PaymentSubmission {
         'reviewedBy': reviewedBy,
       };
 
-  factory PaymentSubmission.fromJson(Map<String, dynamic> j) =>
-      PaymentSubmission(
-        id: j['id'] as int,
-        userId: j['userId'] as int,
-        userName: j['userName'] as String,
-        userEmail: j['userEmail'] as String,
-        planId: j['planId'] as String,
-        planLabel: j['planLabel'] as String,
-        amount: j['amount'] as int,
-        paymentMethod: j['paymentMethod'] as String,
-        proofImageDataUrl: j['proofImageDataUrl'] as String,
-        proofFileName: j['proofFileName'] as String? ?? 'bukti_transfer.png',
-        note: j['note'] as String?,
-        status: j['status'] as String? ?? 'PENDING',
-        rejectionReason: j['rejectionReason'] as String?,
-        submittedAt: DateTime.parse(j['submittedAt'] as String),
-        reviewedAt: j['reviewedAt'] == null
-            ? null
-            : DateTime.parse(j['reviewedAt'] as String),
-        reviewedBy: j['reviewedBy'] as String?,
+  factory PaymentSubmissionModel.fromJson(Map<String, dynamic> m) => PaymentSubmissionModel(
+        id: (m['id'] as num).toInt(),
+        remoteDocId: m['remoteDocId'] as String? ?? m['_docId'] as String?,
+        firebaseUid: m['firebaseUid'] as String? ?? m['uid'] as String?,
+        userId: (m['userId'] as num?)?.toInt() ?? 0,
+        userName: m['userName'] as String,
+        userEmail: m['userEmail'] as String,
+        planId: m['planId'] as String,
+        planLabel: m['planLabel'] as String,
+        amount: (m['amount'] as num).toInt(),
+        paymentMethod: m['paymentMethod'] as String,
+        proofImageDataUrl: m['proofImageDataUrl'] as String,
+        proofFileName: m['proofFileName'] as String,
+        note: m['note'] as String?,
+        status: m['status'] as String,
+        rejectionReason: m['rejectionReason'] as String?,
+        submittedAt: DateTime.tryParse(m['submittedAt'] as String? ?? '') ?? DateTime.now(),
+        reviewedAt: m['reviewedAt'] != null
+            ? DateTime.tryParse(m['reviewedAt'] as String)
+            : null,
+        reviewedBy: m['reviewedBy'] as String?,
       );
 }
 
-class VerificationAuditLog {
-  const VerificationAuditLog({
+class VerificationAuditLogModel {
+  const VerificationAuditLogModel({
     required this.id,
+    this.firebaseUid,
     required this.submissionId,
     required this.userId,
     required this.userName,
@@ -641,6 +635,7 @@ class VerificationAuditLog {
   });
 
   final int id;
+  final String? firebaseUid;
   final int submissionId;
   final int userId;
   final String userName;
@@ -649,8 +644,9 @@ class VerificationAuditLog {
   final String? reason;
   final DateTime createdAt;
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
+  Map<String, dynamic> toJson() => {
         'id': id,
+        'firebaseUid': firebaseUid,
         'submissionId': submissionId,
         'userId': userId,
         'userName': userName,
@@ -660,91 +656,91 @@ class VerificationAuditLog {
         'createdAt': createdAt.toIso8601String(),
       };
 
-  factory VerificationAuditLog.fromJson(Map<String, dynamic> j) =>
-      VerificationAuditLog(
-        id: j['id'] as int,
-        submissionId: j['submissionId'] as int,
-        userId: j['userId'] as int,
-        userName: j['userName'] as String,
-        action: j['action'] as String,
-        adminLabel: j['adminLabel'] as String,
-        reason: j['reason'] as String?,
-        createdAt: DateTime.parse(j['createdAt'] as String),
+  factory VerificationAuditLogModel.fromJson(Map<String, dynamic> m) =>
+      VerificationAuditLogModel(
+        id: (m['id'] as num).toInt(),
+        firebaseUid: m['firebaseUid'] as String? ?? m['uid'] as String?,
+        submissionId: int.tryParse('${m['submissionId']}'.replaceFirst('sub_', '')) ?? 0,
+        userId: (m['userId'] as num?)?.toInt() ?? 0,
+        userName: m['userName'] as String,
+        action: m['action'] as String,
+        adminLabel: m['adminLabel'] as String,
+        reason: m['reason'] as String?,
+        createdAt: DateTime.tryParse(m['createdAt'] as String? ?? '') ?? DateTime.now(),
       );
 }
 
-class AppDatabase {
-  static const String _storageKey = 'budgetin_aja_db_v1';
-  static const String _legacyStorageKey = 'mahasiswaku_flutter_db_v1';
+String hashPasswordSync(String password) {
+  final bytes = utf8.encode(password);
+  return sha256.convert(bytes).toString();
+}
 
-  final StreamController<void> _changes = StreamController<void>.broadcast();
+class AppDatabase extends ChangeNotifier {
+  AppDatabase._();
+  static final AppDatabase instance = AppDatabase._();
+
+  static const String _storageKey = 'budgetin_aja_db_v1';
+
+  List<AppUser> users = [];
+  List<AccountModel> accounts = [];
+  List<CategoryModel> categories = [];
+  List<TransactionModel> transactions = [];
+  List<BudgetModel> budgets = [];
+  List<SavingsGoalModel> savingsGoals = [];
+  List<PaymentSubmissionModel> paymentSubmissions = [];
+  List<VerificationAuditLogModel> verificationLogs = [];
+  Map<String, int> _seq = {};
+
   bool _initialized = false;
   Future<void>? _initFuture;
-
-  List<User> users = <User>[];
-  List<Account> accounts = <Account>[];
-  List<Category> categories = <Category>[];
-  List<Transaction> transactions = <Transaction>[];
-  List<Budget> budgets = <Budget>[];
-  List<SavingsGoal> savingsGoals = <SavingsGoal>[];
-  List<PaymentSubmission> paymentSubmissions = <PaymentSubmission>[];
-  List<VerificationAuditLog> verificationLogs = <VerificationAuditLog>[];
-  Map<String, int> _seq = <String, int>{};
+  void Function()? onPersistCallback;
 
   Future<void> ensureInitialized() {
-    if (_initialized) return Future<void>.value();
+    if (_initialized) return Future.value();
     return _initFuture ??= _load();
+  }
+
+  int nextId(String table) {
+    final next = (_seq[table] ?? 0) + 1;
+    _seq[table] = next;
+    return next;
   }
 
   Future<void> _load() async {
     try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      final String? raw =
-          prefs.getString(_storageKey) ?? prefs.getString(_legacyStorageKey);
-      if (raw != null && raw.isNotEmpty) {
-        final Map<String, dynamic> data =
-            jsonDecode(raw) as Map<String, dynamic>;
-        users = (data['users'] as List<dynamic>? ?? const <dynamic>[])
-            .map((dynamic e) => User.fromJson(e as Map<String, dynamic>))
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_storageKey);
+      if (raw != null && raw.trim().isNotEmpty) {
+        final data = jsonDecode(raw) as Map<String, dynamic>;
+        users = (data['users'] as List? ?? const [])
+            .map((e) => AppUser.fromJson(e as Map<String, dynamic>))
             .toList();
-        accounts = (data['accounts'] as List<dynamic>? ?? const <dynamic>[])
-            .map((dynamic e) => Account.fromJson(e as Map<String, dynamic>))
+        accounts = (data['accounts'] as List? ?? const [])
+            .map((e) => AccountModel.fromJson(e as Map<String, dynamic>))
             .toList();
-        categories =
-            (data['categories'] as List<dynamic>? ?? const <dynamic>[])
-                .map((dynamic e) => Category.fromJson(e as Map<String, dynamic>))
-                .toList();
-        transactions =
-            (data['transactions'] as List<dynamic>? ?? const <dynamic>[])
-                .map((dynamic e) =>
-                    Transaction.fromJson(e as Map<String, dynamic>))
-                .toList();
-        budgets = (data['budgets'] as List<dynamic>? ?? const <dynamic>[])
-            .map((dynamic e) => Budget.fromJson(e as Map<String, dynamic>))
+        categories = (data['categories'] as List? ?? const [])
+            .map((e) => CategoryModel.fromJson(e as Map<String, dynamic>))
             .toList();
-        savingsGoals =
-            (data['savingsGoals'] as List<dynamic>? ?? const <dynamic>[])
-                .map((dynamic e) =>
-                    SavingsGoal.fromJson(e as Map<String, dynamic>))
-                .toList();
-        paymentSubmissions =
-            (data['paymentSubmissions'] as List<dynamic>? ?? const <dynamic>[])
-                .map((dynamic e) =>
-                    PaymentSubmission.fromJson(e as Map<String, dynamic>))
-                .toList();
-        verificationLogs =
-            (data['verificationLogs'] as List<dynamic>? ?? const <dynamic>[])
-                .map((dynamic e) =>
-                    VerificationAuditLog.fromJson(e as Map<String, dynamic>))
-                .toList();
-        final Map<String, dynamic> rawSeq =
-            data['seq'] as Map<String, dynamic>? ?? <String, dynamic>{};
-        _seq = rawSeq.map(
-          (String k, dynamic v) => MapEntry<String, int>(k, v as int),
-        );
+        transactions = (data['transactions'] as List? ?? const [])
+            .map((e) => TransactionModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+        budgets = (data['budgets'] as List? ?? const [])
+            .map((e) => BudgetModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+        savingsGoals = (data['savingsGoals'] as List? ?? const [])
+            .map((e) => SavingsGoalModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+        paymentSubmissions = (data['paymentSubmissions'] as List? ?? const [])
+            .map((e) => PaymentSubmissionModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+        verificationLogs = (data['verificationLogs'] as List? ?? const [])
+            .map((e) => VerificationAuditLogModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+        final rawSeq = data['seq'] as Map<String, dynamic>? ?? const {};
+        _seq = rawSeq.map((k, v) => MapEntry(k, (v as num).toInt()));
       } else {
         _seedDemoData();
-        await _saveToPrefs();
+        await _saveToStorage();
       }
     } catch (_) {
       if (users.isEmpty) {
@@ -755,155 +751,140 @@ class AppDatabase {
     }
   }
 
-  int nextId(String table) {
-    final int next = (_seq[table] ?? 0) + 1;
-    _seq[table] = next;
-    return next;
-  }
-
-  Future<void> persist() async {
-    await ensureInitialized();
-    await _saveToPrefs();
-    if (!_changes.isClosed) {
-      _changes.add(null);
-    }
-  }
-
-  Future<void> _saveToPrefs() async {
+  Future<void> _saveToStorage() async {
     try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        _storageKey,
-        jsonEncode(<String, dynamic>{
-          'users': users.map((User e) => e.toJson()).toList(),
-          'accounts': accounts.map((Account e) => e.toJson()).toList(),
-          'categories': categories.map((Category e) => e.toJson()).toList(),
-          'transactions':
-              transactions.map((Transaction e) => e.toJson()).toList(),
-          'budgets': budgets.map((Budget e) => e.toJson()).toList(),
-          'savingsGoals':
-              savingsGoals.map((SavingsGoal e) => e.toJson()).toList(),
-          'paymentSubmissions':
-              paymentSubmissions.map((PaymentSubmission e) => e.toJson()).toList(),
-          'verificationLogs':
-              verificationLogs.map((VerificationAuditLog e) => e.toJson()).toList(),
-          'seq': _seq,
-        }),
-      );
+      final prefs = await SharedPreferences.getInstance();
+      final payload = jsonEncode({
+        'users': users.map((e) => e.toJson()).toList(),
+        'accounts': accounts.map((e) => e.toJson()).toList(),
+        'categories': categories.map((e) => e.toJson()).toList(),
+        'transactions': transactions.map((e) => e.toJson()).toList(),
+        'budgets': budgets.map((e) => e.toJson()).toList(),
+        'savingsGoals': savingsGoals.map((e) => e.toJson()).toList(),
+        'paymentSubmissions': paymentSubmissions.map((e) => e.toJson()).toList(),
+        'verificationLogs': verificationLogs.map((e) => e.toJson()).toList(),
+        'seq': _seq,
+      });
+      await prefs.setString(_storageKey, payload);
     } catch (_) {
-      // Ignore persistence failures when storage is restricted
+      // Ignore storage failures
     }
   }
 
-  Stream<T> watch<T>(T Function() compute) async* {
-    await ensureInitialized();
-    yield compute();
-    await for (final void _ in _changes.stream) {
-      yield compute();
+  void persist({bool triggerCloudSync = true}) {
+    notifyListeners();
+    _saveToStorage();
+    if (triggerCloudSync) {
+      onPersistCallback?.call();
     }
   }
 
   void _seedDemoData() {
-    final DateTime now = DateTime.now();
-    final int userId = nextId('users');
+    final now = DateTime.now();
+    final demoHash = hashPasswordSync('demo123');
+
+    final userId = nextId('users');
     users.add(
-      User(
+      AppUser(
         id: userId,
         name: 'Budi Santoso',
         email: 'demo@kampus.ac.id',
-        passwordHash: sha256.convert(utf8.encode('demo123')).toString(),
+        passwordHash: demoHash,
         onboarded: true,
         status: 'Mahasiswa',
         monthlyIncome: 2500000,
-        moneySources: const <String>['Orang tua', 'Freelance'],
-        financialGoals: const <String>['Mengontrol pengeluaran', 'Menabung'],
+        moneySources: const ['Orang tua', 'Freelance'],
+        financialGoals: const ['Mengontrol pengeluaran', 'Menabung'],
         dailyReminder: true,
         privacyConsentAccepted: false,
-        subscriptionTier: SubscriptionTier.free.value,
+        subscriptionTier: SubscriptionTier.free.code,
         trialUsed: false,
+        aiQuotaUsedToday: 0,
         createdAt: now.subtract(const Duration(days: 35)),
       ),
     );
 
-    final int sitiId = nextId('users');
+    final sitiId = nextId('users');
     users.add(
-      User(
+      AppUser(
         id: sitiId,
         name: 'Siti Aminah',
         email: 'siti@kampus.ac.id',
-        passwordHash: sha256.convert(utf8.encode('demo123')).toString(),
+        passwordHash: demoHash,
         onboarded: true,
         status: 'Mahasiswa + freelance',
         monthlyIncome: 3000000,
-        moneySources: const <String>['Beasiswa', 'Freelance'],
-        financialGoals: const <String>['Menabung'],
+        moneySources: const ['Beasiswa', 'Freelance'],
+        financialGoals: const ['Menabung'],
         dailyReminder: true,
         privacyConsentAccepted: true,
-        subscriptionTier: SubscriptionTier.pending.value,
+        subscriptionTier: SubscriptionTier.pending.code,
         trialUsed: true,
         trialStartedAt: now.subtract(const Duration(days: 3)),
+        aiQuotaUsedToday: 0,
         createdAt: now.subtract(const Duration(days: 15)),
       ),
     );
 
-    final int rizkyId = nextId('users');
+    final rizkyId = nextId('users');
     users.add(
-      User(
+      AppUser(
         id: rizkyId,
         name: 'Rizky Pratama',
         email: 'rizky@kampus.ac.id',
-        passwordHash: sha256.convert(utf8.encode('demo123')).toString(),
+        passwordHash: demoHash,
         onboarded: true,
         status: 'Mahasiswa + kerja',
         monthlyIncome: 3500000,
-        moneySources: const <String>['Part-time'],
-        financialGoals: const <String>['Mengatur uang bulanan'],
+        moneySources: const ['Part-time'],
+        financialGoals: const ['Mengatur uang bulanan'],
         dailyReminder: true,
         privacyConsentAccepted: true,
-        subscriptionTier: SubscriptionTier.premium.value,
+        subscriptionTier: SubscriptionTier.premium.code,
         trialUsed: true,
         trialStartedAt: now.subtract(const Duration(days: 20)),
         premiumExpiresAt: now.add(const Duration(days: 165)),
+        aiQuotaUsedToday: 0,
         createdAt: now.subtract(const Duration(days: 25)),
       ),
     );
 
-    final int pendingSubId = nextId('paymentSubmissions');
+    final pendingSubId = nextId('paymentSubmissions');
     paymentSubmissions.add(
-      PaymentSubmission(
+      PaymentSubmissionModel(
         id: pendingSubId,
         userId: sitiId,
         userName: 'Siti Aminah',
         userEmail: 'siti@kampus.ac.id',
-        planId: SubscriptionPlan.monthly.id,
-        planLabel: SubscriptionPlan.monthly.label,
-        amount: SubscriptionPlan.monthly.price,
+        planId: 'MONTHLY',
+        planLabel: 'Paket Bulanan',
+        amount: 19000,
         paymentMethod: 'QRIS Statis',
         proofImageDataUrl:
             'receipt://REF-QRIS-20261123-8821|Siti Aminah|Rp19.000|QRIS Statis Budgetin Aja',
         proofFileName: 'bukti_qris_siti.png',
         note: 'Sudah transfer dari GoPay ke QRIS Budgetin Aja',
-        status: PaymentStatus.pending.value,
+        status: PaymentStatus.pending.code,
         submittedAt: now.subtract(const Duration(hours: 2)),
       ),
     );
 
-    final int approvedSubId = nextId('paymentSubmissions');
+    final approvedSubId = nextId('paymentSubmissions');
     paymentSubmissions.add(
-      PaymentSubmission(
+      PaymentSubmissionModel(
         id: approvedSubId,
         userId: rizkyId,
         userName: 'Rizky Pratama',
         userEmail: 'rizky@kampus.ac.id',
-        planId: SubscriptionPlan.semester.id,
-        planLabel: SubscriptionPlan.semester.label,
-        amount: SubscriptionPlan.semester.price,
+        planId: 'SEMESTER',
+        planLabel: 'Paket Semesteran',
+        amount: 89000,
         paymentMethod: 'Transfer BCA',
         proofImageDataUrl:
             'receipt://TRF-BCA-20261110-4410|Rizky Pratama|Rp89.000|Rekening BCA Tim',
         proofFileName: 'struk_bca_rizky.jpg',
         note: 'Paket semesteran 6 bulan',
-        status: PaymentStatus.approved.value,
+        status: PaymentStatus.approved.code,
         submittedAt: now.subtract(const Duration(days: 15)),
         reviewedAt: now.subtract(const Duration(days: 14, hours: 22)),
         reviewedBy: 'Admin Keuangan (Lokal)',
@@ -911,99 +892,74 @@ class AppDatabase {
     );
 
     verificationLogs.add(
-      VerificationAuditLog(
+      VerificationAuditLogModel(
         id: nextId('verificationLogs'),
         submissionId: approvedSubId,
         userId: rizkyId,
         userName: 'Rizky Pratama',
-        action: PaymentStatus.approved.value,
+        action: PaymentStatus.approved.code,
         adminLabel: 'Admin Keuangan (Lokal)',
         reason: 'Nominal Rp89.000 tervalidasi masuk rekening BCA.',
         createdAt: now.subtract(const Duration(days: 14, hours: 22)),
       ),
     );
 
-    final int cashId = nextId('accounts');
-    final int bankId = nextId('accounts');
-    final int walletId = nextId('accounts');
-    accounts.addAll(<Account>[
-      Account(
+    final cashId = nextId('accounts');
+    final bankId = nextId('accounts');
+    final walletId = nextId('accounts');
+    accounts.addAll([
+      AccountModel(
         id: cashId,
         userId: userId,
         name: 'Tunai',
-        type: AccountType.cash.value,
+        type: AccountType.cash.code,
         openingBalance: 250000,
         createdAt: now.subtract(const Duration(days: 30)),
       ),
-      Account(
+      AccountModel(
         id: bankId,
         userId: userId,
         name: 'BCA',
-        type: AccountType.bank.value,
+        type: AccountType.bank.code,
         openingBalance: 850000,
         createdAt: now.subtract(const Duration(days: 30)),
       ),
-      Account(
+      AccountModel(
         id: walletId,
         userId: userId,
         name: 'DANA',
-        type: AccountType.eWallet.value,
+        type: AccountType.ewallet.code,
         openingBalance: 320000,
         createdAt: now.subtract(const Duration(days: 30)),
       ),
     ]);
 
-    for (final DefaultCategorySpec spec in kDefaultCategories) {
+    for (final spec in kDefaultCategories) {
       categories.add(
-        Category(
+        CategoryModel(
           id: nextId('categories'),
           userId: userId,
           name: spec.name,
-          type: spec.type.value,
+          type: spec.type,
           icon: spec.icon,
           colorIndex: spec.colorIndex,
         ),
       );
     }
 
-    int catId(String name) => categories
-        .firstWhere((Category c) => c.userId == userId && c.name == name)
-        .id;
+    int catId(String name) =>
+        categories.firstWhere((c) => c.userId == userId && c.name == name).id;
 
-    final int monthKey = now.year * 100 + now.month;
-    budgets.addAll(<Budget>[
-      Budget(
-        id: nextId('budgets'),
-        userId: userId,
-        categoryId: catId('Makan'),
-        monthKey: monthKey,
-        amount: 900000,
-      ),
-      Budget(
-        id: nextId('budgets'),
-        userId: userId,
-        categoryId: catId('Bus'),
-        monthKey: monthKey,
-        amount: 250000,
-      ),
-      Budget(
-        id: nextId('budgets'),
-        userId: userId,
-        categoryId: catId('Internet'),
-        monthKey: monthKey,
-        amount: 150000,
-      ),
-      Budget(
-        id: nextId('budgets'),
-        userId: userId,
-        categoryId: catId('Kos'),
-        monthKey: monthKey,
-        amount: 750000,
-      ),
+    final monthKey = now.year * 100 + now.month;
+    budgets.addAll([
+      BudgetModel(id: nextId('budgets'), userId: userId, categoryId: catId('Makan'), monthKey: monthKey, amount: 900000),
+      BudgetModel(id: nextId('budgets'), userId: userId, categoryId: catId('Bus'), monthKey: monthKey, amount: 250000),
+      BudgetModel(id: nextId('budgets'), userId: userId, categoryId: catId('Internet'), monthKey: monthKey, amount: 150000),
+      BudgetModel(id: nextId('budgets'), userId: userId, categoryId: catId('Kos'), monthKey: monthKey, amount: 750000),
     ]);
 
     savingsGoals.add(
-      SavingsGoal(
+      SavingsGoalModel(
         id: nextId('savingsGoals'),
         userId: userId,
         name: 'Laptop Kuliah',
@@ -1014,103 +970,106 @@ class AppDatabase {
       ),
     );
 
-    final DateTime monthStart = DateTime(now.year, now.month, 1);
-    final DateTime prevMonth = DateTime(now.year, now.month - 1, 15);
-    transactions.addAll(<Transaction>[
-      Transaction(
+    final monthStart = DateTime(now.year, now.month, 1);
+    final monthStartPlus1 = DateTime(now.year, now.month, 2);
+    final monthStartPlus2 = DateTime(now.year, now.month, 3);
+    final prevMonth = DateTime(now.year, now.month - 1, 15);
+
+    transactions.addAll([
+      TransactionModel(
         id: nextId('transactions'),
         userId: userId,
         accountId: bankId,
         categoryId: catId('Uang Saku'),
-        type: TxType.income.value,
+        type: TxType.income,
         amount: 2000000,
         transactionDate: monthStart,
         description: 'Kiriman bulanan orang tua',
         createdAt: monthStart,
       ),
-      Transaction(
+      TransactionModel(
         id: nextId('transactions'),
         userId: userId,
         accountId: walletId,
         categoryId: catId('Freelance'),
-        type: TxType.income.value,
+        type: TxType.income,
         amount: 450000,
-        transactionDate: monthStart.add(const Duration(days: 2)),
+        transactionDate: monthStartPlus2,
         description: 'Desain poster acara kampus',
-        createdAt: monthStart.add(const Duration(days: 2)),
+        createdAt: monthStartPlus2,
       ),
-      Transaction(
+      TransactionModel(
         id: nextId('transactions'),
         userId: userId,
         accountId: bankId,
         categoryId: catId('Kos'),
-        type: TxType.expense.value,
+        type: TxType.expense,
         amount: 750000,
         transactionDate: monthStart,
         description: 'Bayar kos bulan ini',
         createdAt: monthStart,
       ),
-      Transaction(
+      TransactionModel(
         id: nextId('transactions'),
         userId: userId,
         accountId: walletId,
         categoryId: catId('Internet'),
-        type: TxType.expense.value,
+        type: TxType.expense,
         amount: 110000,
-        transactionDate: monthStart.add(const Duration(days: 1)),
+        transactionDate: monthStartPlus1,
         description: 'Paket data bulanan',
-        createdAt: monthStart.add(const Duration(days: 1)),
+        createdAt: monthStartPlus1,
       ),
-      Transaction(
+      TransactionModel(
         id: nextId('transactions'),
         userId: userId,
         accountId: cashId,
         categoryId: catId('Makan'),
-        type: TxType.expense.value,
+        type: TxType.expense,
         amount: 32000,
         transactionDate: now.subtract(const Duration(days: 2)),
         description: 'Warteg & ayam geprek',
         createdAt: now.subtract(const Duration(days: 2)),
       ),
-      Transaction(
+      TransactionModel(
         id: nextId('transactions'),
         userId: userId,
         accountId: walletId,
         categoryId: catId('Ngopi'),
-        type: TxType.expense.value,
+        type: TxType.expense,
         amount: 25000,
         transactionDate: now.subtract(const Duration(days: 1)),
         description: 'Kopi susu kerja tugas',
         createdAt: now.subtract(const Duration(days: 1)),
       ),
-      Transaction(
+      TransactionModel(
         id: nextId('transactions'),
         userId: userId,
         accountId: cashId,
         categoryId: catId('Makan'),
-        type: TxType.expense.value,
+        type: TxType.expense,
         amount: 22000,
         transactionDate: now,
         description: 'Makan siang kantin',
         createdAt: now,
       ),
-      Transaction(
+      TransactionModel(
         id: nextId('transactions'),
         userId: userId,
         accountId: bankId,
         categoryId: catId('Makan'),
-        type: TxType.expense.value,
+        type: TxType.expense,
         amount: 620000,
         transactionDate: prevMonth,
         description: 'Total makan bulan lalu',
         createdAt: prevMonth,
       ),
-      Transaction(
+      TransactionModel(
         id: nextId('transactions'),
         userId: userId,
         accountId: bankId,
         categoryId: catId('Kos'),
-        type: TxType.expense.value,
+        type: TxType.expense,
         amount: 750000,
         transactionDate: prevMonth,
         description: 'Kos bulan lalu',

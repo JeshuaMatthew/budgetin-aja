@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/utils/web_file_helper.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/expressive_shapes.dart';
 import '../../core/widgets/proof_preview_card.dart';
 import '../../data/app_database.dart';
 import '../../data/providers.dart';
@@ -19,395 +21,747 @@ class SubscriptionScreen extends ConsumerStatefulWidget {
 }
 
 class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
-  SubscriptionPlan _selectedPlan = SubscriptionPlan.monthly;
-  String _paymentMethod = 'QRIS Statis';
-  final TextEditingController _noteController = TextEditingController();
-  PickedImageFile? _pickedProof;
-  bool _busy = false;
-  String? _error;
+  static const List<String> _paymentMethods = ['QRIS Statis', 'Transfer BCA', 'DANA / GoPay'];
 
-  static const List<String> _paymentMethods = <String>[
-    'QRIS Statis',
-    'Transfer BCA',
-    'DANA / GoPay',
-  ];
+  SubscriptionPlanInfo _selectedPlan = SubscriptionPlanInfo.plans.first;
+  String _paymentMethod = _paymentMethods.first;
+  String? _proofDataUrl;
+  String? _proofFileName;
+  bool _submitting = false;
+  final _noteCtrl = TextEditingController();
 
   @override
   void dispose() {
-    _noteController.dispose();
+    _noteCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _activateTrial(User user) async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
+  (Color, Color) _tierStyle(SubscriptionTier tier) {
+    switch (tier) {
+      case SubscriptionTier.premium:
+        return (AppColors.income, AppColors.incomeSoft);
+      case SubscriptionTier.trial:
+        return (AppColors.primary, AppColors.primarySoft);
+      case SubscriptionTier.pending:
+        return (AppColors.warning, AppColors.warningSoft);
+      case SubscriptionTier.rejected:
+        return (AppColors.risk, AppColors.riskSoft);
+      case SubscriptionTier.free:
+        return (AppColors.textSecondary, AppColors.surfaceMuted);
+    }
+  }
+
+  String get _paymentInstruction {
+    if (_paymentMethod == 'QRIS Statis') {
+      return 'Scan QRIS Statis "Budgetin Aja Official" senilai tepat sesuai paket yang dipilih.';
+    }
+    if (_paymentMethod == 'Transfer BCA') {
+      return 'Transfer ke BCA 8271-0049-12 a.n. Budgetin Aja Student Finance.';
+    }
+    return 'Kirim ke DANA / GoPay 0812-9000-4412 a.n. Budgetin Aja.';
+  }
+
+  Future<void> _copyText(String value, String label) async {
+    await Clipboard.setData(ClipboardData(text: value));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('$label disalin: $value')),
+    );
+  }
+
+  Future<void> _activateTrial(AppUser user) async {
+    if (_submitting) return;
+    setState(() => _submitting = true);
     try {
-      await ref.read(subscriptionRepositoryProvider).activateFreeTrial(user.id);
+      ref.read(subscriptionRepoProvider).activateFreeTrial(user.id);
+      final updated = ref.read(currentUserProvider);
+      if (updated != null && updated.isFirebaseBacked) {
+        await ref.read(firebaseSyncProvider.notifier).activateTrialInCloud(updated);
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          backgroundColor: AppColors.income,
-          content: Text(
-            'Uji coba gratis 7 hari aktif! Kuota AI meningkat jadi 50/hari.',
-          ),
+          content: Text('Coba gratis 7 hari aktif! Kuota harian sekarang 50 kali & data otomatis tersimpan di Cloud.'),
         ),
       );
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
-  Future<void> _pickProofFile() async {
-    final PickedImageFile? picked = await WebFileHelper.pickImageAsDataUrl();
-    if (!mounted || picked == null) return;
+  Future<void> _uploadImage() async {
+    final picked = await WebFileHelper.pickImageAsDataUrl();
+    if (picked == null || !mounted) return;
     setState(() {
-      _pickedProof = picked;
-      _error = null;
+      _proofDataUrl = picked.dataUrl;
+      _proofFileName = picked.fileName;
     });
   }
 
-  void _attachSampleProof(User user) {
-    final String refCode =
-        'REF-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+  void _useSampleReceipt(AppUser user) {
+    final refCode = 'REF-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+    final nominal = Format.rupiah(_selectedPlan.price);
     setState(() {
-      _pickedProof = PickedImageFile(
-        fileName: 'bukti_${_selectedPlan.id.toLowerCase()}.png',
-        dataUrl:
-            'receipt://$refCode|${user.name}|${Format.rupiah(_selectedPlan.price)}|$_paymentMethod Budgetin Aja',
-      );
-      _error = null;
+      _proofDataUrl =
+          'receipt://$refCode|${user.name}|$nominal|$_paymentMethod Budgetin Aja';
+      _proofFileName = 'bukti_${_selectedPlan.id.toLowerCase()}.png';
     });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Contoh bukti bayar terpasang.')),
+    );
   }
 
-  Future<void> _submitProof(User user) async {
-    if (_pickedProof == null) {
-      setState(
-        () => _error = 'Unggah foto atau pilih contoh bukti pembayaran terlebih dahulu.',
+  Future<void> _submitProof(AppUser user) async {
+    if (_submitting) return;
+    if (_proofDataUrl == null || _proofFileName == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Pilih foto bukti transfer atau pakai contoh dulu ya.'),
+        ),
       );
       return;
     }
-
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
+    setState(() => _submitting = true);
     try {
-      await ref.read(subscriptionRepositoryProvider).submitPaymentProof(
+      final sub = ref.read(subscriptionRepoProvider).submitPaymentProof(
             userId: user.id,
             plan: _selectedPlan,
             paymentMethod: _paymentMethod,
-            proofImageDataUrl: _pickedProof!.dataUrl,
-            proofFileName: _pickedProof!.fileName,
-            note: _noteController.text,
+            proofImageDataUrl: _proofDataUrl!,
+            proofFileName: _proofFileName!,
+            note: _noteCtrl.text,
           );
-      _noteController.clear();
+      if (user.isFirebaseBacked) {
+        await ref.read(firebaseSyncProvider.notifier).submitPaymentProofToCloud(user, sub);
+      }
       if (!mounted) return;
-      setState(() => _pickedProof = null);
+      setState(() {
+        _proofDataUrl = null;
+        _proofFileName = null;
+        _noteCtrl.clear();
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          backgroundColor: AppColors.income,
-          content: Text(
-            'Bukti bayar dikirim. Status berubah menjadi Menunggu Verifikasi Admin.',
-          ),
+          content: Text('Bukti bayar terkirim. Admin bakal segera mengeceknya.'),
         ),
       );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final User? user = ref.watch(currentUserObjectProvider).valueOrNull;
-    final List<PaymentSubmission> history =
-        ref.watch(userPaymentSubmissionsProvider).valueOrNull ??
-            const <PaymentSubmission>[];
-
+    final user = ref.watch(currentUserProvider);
+    final submissions = ref.watch(userSubmissionsProvider);
+    final cloud = ref.watch(firebaseSyncProvider);
     if (user == null) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
+      return const Scaffold(body: Center(child: ExpressiveLoadingIndicator()));
     }
 
-    final SubscriptionTier tier = SubscriptionRepository.effectiveTier(user);
-    final int quotaLimit = SubscriptionRepository.dailyQuotaLimit(user);
-    final int quotaRemaining = SubscriptionRepository.remainingQuotaToday(user);
-    final int trialDaysLeft = SubscriptionRepository.trialDaysRemaining(user);
-
-    final ({Color color, Color soft, String badge, String desc}) statusMeta =
-        switch (tier) {
-      SubscriptionTier.premium => (
-          color: AppColors.safe,
-          soft: AppColors.safeSoft,
-          badge: 'Premium Aktif',
-          desc: user.premiumExpiresAt == null
-              ? 'Akses penuh aktif.'
-              : 'Berlaku hingga ${Format.date(user.premiumExpiresAt!)}. Kuota AI $quotaRemaining/$quotaLimit hari ini.',
-        ),
-      SubscriptionTier.trial => (
-          color: AppColors.primary,
-          soft: AppColors.primarySoft,
-          badge: 'Uji Coba (sisa $trialDaysLeft hari)',
-          desc:
-              'Kamu sedang menikmati kuota AI Premium ($quotaRemaining/$quotaLimit hari ini).',
-        ),
-      SubscriptionTier.pending => (
-          color: AppColors.warning,
-          soft: AppColors.warningSoft,
-          badge: 'Menunggu Verifikasi Admin',
-          desc:
-              'Bukti pembayaran sedang ditinjau Admin. Kamu dapat membuka Panel Admin lokal dari Profil untuk simulasi verifikasi.',
-        ),
-      SubscriptionTier.rejected => (
-          color: AppColors.risk,
-          soft: AppColors.riskSoft,
-          badge: 'Pengajuan Ditolak',
-          desc: user.rejectionReason ??
-              'Bukti bayar sebelumnya ditolak. Silakan unggah ulang bukti transfer yang jelas.',
-        ),
-      SubscriptionTier.free => (
-          color: AppColors.textSecondary,
-          soft: AppColors.surfaceMuted,
-          badge: 'Gratis',
-          desc:
-              'Kuota AI hari ini tersisa $quotaRemaining/$quotaLimit. Aktifkan Uji Coba 7 Hari atau upgrade ke Premium.',
-        ),
-    };
+    final tier = SubscriptionRepository.effectiveTier(user);
+    final (tierColor, tierSoft) = _tierStyle(tier);
+    final remaining = SubscriptionRepository.remainingQuotaToday(user);
+    final limit = SubscriptionRepository.dailyQuotaLimit(user);
+    final trialLeft = SubscriptionRepository.trialDaysRemaining(user);
+    final hasCloudAccess = SubscriptionRepository.hasPremiumAccess(user);
+    final canSeeAdminButton = !cloud.isSignedIn || cloud.isFirebaseAdmin;
 
     return Scaffold(
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Langganan & Kuota AI'),
+        title: const Text('Paket & Kuota'),
+        leading: IconButton(
+          onPressed: () => context.pop(),
+          icon: const Icon(Icons.arrow_back_rounded),
+        ),
         actions: [
-          TextButton.icon(
-            onPressed: () => context.push('/admin'),
-            icon: const Icon(Icons.admin_panel_settings_outlined, size: 18),
-            label: const Text('Panel Admin'),
-          ),
+          if (canSeeAdminButton)
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: FilledButton.tonalIcon(
+                onPressed: () => context.push('/admin'),
+                icon: const Icon(Icons.verified_user_rounded, size: 16),
+                label: Text(cloud.isFirebaseAdmin ? 'Admin' : 'Cek Bukti'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                ),
+              ),
+            ),
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 12, 18, 40),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: [
+          // Current Status Card
           AppCard(
-            color: statusMeta.soft,
-            borderColor: statusMeta.color.withValues(alpha: 0.35),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    StatusBadge(
-                      label: statusMeta.badge,
-                      color: statusMeta.color,
-                      softColor: Colors.white.withValues(alpha: 0.8),
-                    ),
-                    const Spacer(),
-                    Text(
-                      'Kuota AI: $quotaRemaining/$quotaLimit',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12.5,
+                    SizedBox(
+                      width: 50,
+                      height: 50,
+                      child: Material(
+                        color: tierSoft,
+                        shape: const ScallopedShapeBorder(lobes: 8, depth: 0.10),
+                        child: Icon(Icons.workspace_premium_rounded, color: tierColor, size: 24),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  statusMeta.desc,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    height: 1.45,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          if (!user.trialUsed &&
-              tier != SubscriptionTier.premium &&
-              tier != SubscriptionTier.trial) ...[
-            const SizedBox(height: 14),
-            AppCard(
-              color: AppColors.primary,
-              borderColor: AppColors.primary,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Row(
-                    children: [
-                      Icon(Icons.auto_awesome, color: Colors.white, size: 20),
-                      SizedBox(width: 8),
-                      Text(
-                        'Uji Coba Gratis 7 Hari',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Nikmati kuota AI 50x/hari untuk Pindai Struk & Catat Suara selama 7 hari penuh (maksimal 1x per akun).',
-                    style: TextStyle(fontSize: 13, color: Colors.white70),
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: _busy ? null : () => _activateTrial(user),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: AppColors.primary,
-                    ),
-                    child: const Text('Aktifkan Uji Coba Gratis 7 Hari'),
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          const SectionHeader(title: 'Perbandingan Gratis vs Premium'),
-          const AppCard(
-            child: Column(
-              children: [
-                KeyValueRow(
-                  label: 'Kuota AI (Struk & Suara)',
-                  value: '5/hari vs 50/hari',
-                ),
-                Divider(),
-                KeyValueRow(
-                  label: 'Layar Verifikasi & Privacy Gate',
-                  value: 'Tersedia di Semua',
-                ),
-                Divider(),
-                KeyValueRow(
-                  label: 'Ekspor Laporan CSV / JSON',
-                  value: 'Tersedia',
-                ),
-                Divider(),
-                KeyValueRow(
-                  label: 'Mode Penyimpanan Saat Ini',
-                  value: 'Lokal di Perangkat',
-                ),
-              ],
-            ),
-          ),
-
-          const SectionHeader(title: 'Pilih Paket & Upload Bukti Bayar'),
-          for (final SubscriptionPlan plan in SubscriptionPlan.values)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: AppCard(
-                borderColor: _selectedPlan == plan
-                    ? AppColors.primary
-                    : AppColors.border,
-                color: _selectedPlan == plan
-                    ? AppColors.primarySoft
-                    : AppColors.surface,
-                onTap: () => setState(() => _selectedPlan = plan),
-                child: Row(
-                  children: [
-                    Icon(
-                      _selectedPlan == plan
-                          ? Icons.radio_button_checked
-                          : Icons.radio_button_unchecked,
-                      color: _selectedPlan == plan
-                          ? AppColors.primary
-                          : AppColors.textTertiary,
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            plan.label,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
-                            ),
+                          const Text(
+                            'Paketmu saat ini',
+                            style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                           ),
-                          const SizedBox(height: 2),
                           Text(
-                            plan.subtitle,
+                            tier.label,
                             style: const TextStyle(
-                              fontSize: 12.5,
-                              color: AppColors.textSecondary,
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.textPrimary,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    Text(
-                      Format.rupiah(plan.price),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 15,
-                        color: AppColors.primary,
-                      ),
+                    StatusBadge(
+                      label: 'Kuota $remaining/$limit',
+                      color: tierColor,
+                      softColor: tierSoft,
                     ),
                   ],
                 ),
+                if (tier == SubscriptionTier.trial) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    'Masa coba gratis aktif — sisa $trialLeft hari lagi.',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ],
+                if (tier == SubscriptionTier.premium && user.premiumExpiresAt != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    'Langganan aktif sampai ${Format.date(user.premiumExpiresAt!)}.',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.income,
+                    ),
+                  ),
+                ],
+                if (tier == SubscriptionTier.rejected && user.rejectionReason != null) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.expenseSoft,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      'Catatan admin: ${user.rejectionReason}',
+                      style: const TextStyle(fontSize: 12.5, color: AppColors.expense),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: hasCloudAccess ? AppColors.incomeSoft : AppColors.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        hasCloudAccess ? Icons.cloud_done_rounded : Icons.smartphone_rounded,
+                        size: 16,
+                        color: hasCloudAccess ? AppColors.income : AppColors.textSecondary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          hasCloudAccess
+                              ? 'Tersinkron otomatis di Cloud (Singapura)'
+                              : 'Tersimpan rapi di HP ini',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: hasCloudAccess ? AppColors.income : AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Free Trial CTA
+          if (!user.trialUsed &&
+              tier != SubscriptionTier.premium &&
+              tier != SubscriptionTier.trial) ...[
+            const SizedBox(height: 14),
+            AppCard(
+              backgroundColor: AppColors.primarySoft,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.auto_awesome_rounded, color: AppColors.primary, size: 22),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Coba Gratis 7 Hari',
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Nikmati kuota 50 kali/hari untuk foto struk & catat suara, plus simpan otomatis di Cloud. Tanpa kartu kredit.',
+                          style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+                        ),
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          onPressed: _submitting ? null : () => _activateTrial(user),
+                          child: _submitting
+                              ? const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    ExpressiveLoadingIndicator(
+                                      size: 22,
+                                      color: AppColors.primary,
+                                    ),
+                                    SizedBox(width: 8),
+                                    Text('Mengaktifkan...'),
+                                  ],
+                                )
+                              : const Text('Mulai Coba Gratis 7 Hari'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
+          ],
 
+          const SizedBox(height: 14),
+
+          // Feature Comparison Table
           AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Instruksi Pembayaran Manual',
-                  style: Theme.of(context).textTheme.titleMedium,
+                const Text(
+                  'Bedanya Gratis & Premium',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Row(
+                  children: [
+                    Expanded(
+                      flex: 5,
+                      child: Text(
+                        'Fitur',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        'Gratis',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        'Premium',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const Divider(height: 16),
+                for (final row in const [
+                  ('Catat & atur budget manual', 'Bebas', 'Bebas'),
+                  ('Foto struk & catat suara', '5 kali / hari', '50 kali / hari'),
+                  ('Simpan data', 'Di HP ini', 'Otomatis di Cloud'),
+                  ('Unduh laporan CSV / JSON / PDF', 'Ada', 'Ada'),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 5,
+                          child: Text(
+                            row.$1,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            row.$2,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 12, color: AppColors.textTertiary),
+                          ),
+                        ),
+                        Expanded(
+                          flex: 3,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(Icons.check_rounded, size: 14, color: AppColors.income),
+                              const SizedBox(width: 3),
+                              Flexible(
+                                child: Text(
+                                  row.$3,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.income,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
+          // Upgrade & Manual Payment Form
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Pilih Paket Premium',
+                  style: TextStyle(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    for (var i = 0; i < SubscriptionPlanInfo.plans.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 6),
+                      Expanded(
+                        child: Builder(
+                          builder: (context) {
+                            final plan = SubscriptionPlanInfo.plans[i];
+                            final selected = _selectedPlan.id == plan.id;
+                            final cardRadius = expressiveHorizontalGroupRadius(
+                              i,
+                              SubscriptionPlanInfo.plans.length,
+                              outer: 24,
+                              inner: 10,
+                            );
+                            return Material(
+                              color: selected ? AppColors.primarySoft : AppColors.surfaceContainerLow,
+                              borderRadius: cardRadius,
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                borderRadius: cardRadius,
+                                onTap: () => setState(() => _selectedPlan = plan),
+                                child: AnimatedContainer(
+                                  duration: AppTheme.expressiveDuration,
+                                  curve: AppTheme.expressiveSpringCurve,
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    borderRadius: cardRadius,
+                                    border: Border.all(
+                                      color: selected ? AppColors.primary : Colors.transparent,
+                                      width: 1.6,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              plan.label,
+                                              style: TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w800,
+                                                color: selected
+                                                    ? AppColors.onPrimaryContainer
+                                                    : AppColors.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                          if (selected)
+                                            const SizedBox(
+                                              width: 22,
+                                              height: 22,
+                                              child: Material(
+                                                color: AppColors.primary,
+                                                shape: ScallopedShapeBorder(
+                                                  lobes: 8,
+                                                  depth: 0.10,
+                                                ),
+                                                child: Icon(
+                                                  Icons.check_rounded,
+                                                  size: 13,
+                                                  color: Colors.white,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        Format.rupiah(plan.price),
+                                        style: const TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.primary,
+                                          fontFeatures: AppTheme.tabularFigures,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        plan.subtitle,
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Cara bayar',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
-                  children: [
-                    for (final String m in _paymentMethods)
-                      ChoiceChip(
-                        label: Text(m),
-                        selected: _paymentMethod == m,
-                        onSelected: (_) => setState(() => _paymentMethod = m),
+                  children: _paymentMethods.map((m) {
+                    final selected = _paymentMethod == m;
+                    return ChoiceChip(
+                      label: Text(m),
+                      selected: selected,
+                      onSelected: (_) => setState(() => _paymentMethod = m),
+                      selectedColor: AppColors.primarySoft,
+                      labelStyle: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: selected ? AppColors.primary : AppColors.textSecondary,
                       ),
-                  ],
+                    );
+                  }).toList(),
                 ),
                 const SizedBox(height: 12),
                 Container(
-                  width: double.infinity,
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: AppColors.background,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.border),
+                    color: AppColors.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(18),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        _paymentMethod == 'QRIS Statis'
-                            ? 'QRIS Statis — Budgetin Aja Official'
-                            : _paymentMethod == 'Transfer BCA'
-                                ? 'BCA 1234-5678-90 a.n. Tim Budgetin Aja'
-                                : 'DANA / GoPay 0812-3456-7890 a.n. Budgetin Aja',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13.5,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Nominal transfer: ${Format.rupiah(_selectedPlan.price)} (${_selectedPlan.label}).',
+                        _paymentInstruction,
                         style: const TextStyle(
                           fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
                           color: AppColors.textSecondary,
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      if (_paymentMethod == 'QRIS Statis')
+                        Center(
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(18),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x0D0F172A),
+                                  blurRadius: 14,
+                                  offset: Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: Column(
+                              children: [
+                                const Text(
+                                  'QRIS BUDGETIN AJA',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.4,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                SizedBox(
+                                  width: 148,
+                                  height: 148,
+                                  child: CustomPaint(
+                                    painter: _StaticQrisPainter(
+                                      seed: '${_selectedPlan.id}:${_selectedPlan.price}',
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Nominal: ${Format.rupiah(_selectedPlan.price)}',
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.primary,
+                                    fontFeatures: AppTheme.tabularFigures,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      else if (_paymentMethod == 'Transfer BCA')
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'BCA · 8271004912',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.textPrimary,
+                                    fontFeatures: AppTheme.tabularFigures,
+                                  ),
+                                ),
+                                Text(
+                                  'a.n. Budgetin Aja Student Finance',
+                                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                                ),
+                              ],
+                            ),
+                            FilledButton.tonalIcon(
+                              onPressed: () => _copyText('8271004912', 'No. Rekening BCA'),
+                              icon: const Icon(Icons.copy_rounded, size: 15),
+                              label: const Text('Salin'),
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 38),
+                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                              ),
+                            ),
+                          ],
+                        )
+                      else
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'DANA / GoPay · 081290004412',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.textPrimary,
+                                    fontFeatures: AppTheme.tabularFigures,
+                                  ),
+                                ),
+                                Text(
+                                  'a.n. Budgetin Aja',
+                                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                                ),
+                              ],
+                            ),
+                            FilledButton.tonalIcon(
+                              onPressed: () => _copyText('081290004412', 'Nomor E-Wallet'),
+                              icon: const Icon(Icons.copy_rounded, size: 15),
+                              label: const Text('Salin'),
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 38),
+                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                              ),
+                            ),
+                          ],
+                        ),
                     ],
                   ),
                 ),
@@ -415,111 +769,174 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed:
-                            WebFileHelper.supportsFilePicker ? _pickProofFile : null,
-                        icon: const Icon(Icons.upload_file_outlined, size: 18),
-                        label: const Text('Unggah Gambar Bukti'),
+                      child: FilledButton.tonalIcon(
+                        onPressed: _uploadImage,
+                        icon: const Icon(Icons.upload_file_rounded, size: 17),
+                        label: const Text('Pilih Bukti Transfer'),
+                        style: ButtonStyle(
+                          minimumSize: const WidgetStatePropertyAll(Size(0, 50)),
+                          shape: expressiveHorizontalGroupShape(0, 2),
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    OutlinedButton(
-                      onPressed: () => _attachSampleProof(user),
-                      child: const Text('Contoh Bukti'),
+                    const SizedBox(width: 4),
+                    FilledButton.tonalIcon(
+                      onPressed: () => _useSampleReceipt(user),
+                      icon: const Icon(Icons.receipt_long_rounded, size: 17),
+                      label: const Text('Contoh'),
+                      style: ButtonStyle(
+                        minimumSize: const WidgetStatePropertyAll(Size(0, 50)),
+                        padding: const WidgetStatePropertyAll(
+                          EdgeInsets.symmetric(horizontal: 16),
+                        ),
+                        backgroundColor: const WidgetStatePropertyAll(AppColors.tertiarySoft),
+                        foregroundColor: const WidgetStatePropertyAll(AppColors.onTertiaryContainer),
+                        shape: expressiveHorizontalGroupShape(1, 2),
+                      ),
                     ),
                   ],
                 ),
-                if (_pickedProof != null) ...[
+                if (_proofDataUrl != null && _proofFileName != null) ...[
                   const SizedBox(height: 12),
                   ProofImagePreview(
-                    proofDataUrl: _pickedProof!.dataUrl,
-                    fileName: _pickedProof!.fileName,
-                    height: 150,
+                    proofDataUrl: _proofDataUrl!,
+                    fileName: _proofFileName!,
                   ),
                 ],
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 TextField(
-                  controller: _noteController,
+                  controller: _noteCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Catatan pengirim (opsional)',
                     hintText: 'Contoh: Transfer dari BCA a.n. Budi',
                   ),
                 ),
-                if (_error != null) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    _error!,
-                    style: const TextStyle(
-                      color: AppColors.risk,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
+                const SizedBox(height: 16),
+                if (_submitting) ...[
+                  const ExpressiveWavyProgress(
+                    value: null,
+                    color: AppColors.primary,
+                    height: 12,
                   ),
+                  const SizedBox(height: 12),
                 ],
-                const SizedBox(height: 14),
-                FilledButton.icon(
-                  onPressed: _busy ? null : () => _submitProof(user),
-                  icon: const Icon(Icons.send_rounded, size: 18),
-                  label: Text(
-                    _busy ? 'Mengirim...' : 'Kirim Bukti Pembayaran',
-                  ),
+                FilledButton(
+                  onPressed: _submitting ? null : () => _submitProof(user),
+                  child: _submitting
+                      ? const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ExpressiveLoadingIndicator(
+                              size: 22,
+                              color: AppColors.primary,
+                            ),
+                            SizedBox(width: 8),
+                            Text('Mengirim bukti...'),
+                          ],
+                        )
+                      : const Text('Kirim Bukti Transfer'),
                 ),
               ],
             ),
           ),
 
-          if (history.isNotEmpty) ...[
-            const SectionHeader(title: 'Riwayat Pengajuan Pembayaran'),
-            for (final PaymentSubmission s in history)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: AppCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '${s.planLabel} · ${Format.rupiah(s.amount)}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14.5,
-                              ),
-                            ),
-                          ),
-                          _SubmissionStatusChip(status: s.status),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${s.paymentMethod} · ${Format.date(s.submittedAt)} (${Format.time(s.submittedAt)})',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                      if (s.rejectionReason != null) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          'Alasan ditolak: ${s.rejectionReason}',
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: AppColors.risk,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ],
+          if (submissions.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Riwayat pengajuan',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 8),
+                  for (var i = 0; i < submissions.length; i++) ...[
+                    if (i > 0) const Divider(height: 16),
+                    Builder(
+                      builder: (context) {
+                        final s = submissions[i];
+                        final status = PaymentStatus.fromCode(s.status);
+                        final color = status == PaymentStatus.approved
+                            ? AppColors.income
+                            : status == PaymentStatus.rejected
+                                ? AppColors.risk
+                                : AppColors.warning;
+                        final soft = status == PaymentStatus.approved
+                            ? AppColors.incomeSoft
+                            : status == PaymentStatus.rejected
+                                ? AppColors.riskSoft
+                                : AppColors.warningSoft;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${s.planLabel} · ${Format.rupiah(s.amount)}',
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textPrimary,
+                                      fontFeatures: AppTheme.tabularFigures,
+                                    ),
+                                  ),
+                                ),
+                                StatusBadge(
+                                  label: status.label,
+                                  color: color,
+                                  softColor: soft,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${s.paymentMethod} · ${Format.date(s.submittedAt)} ${Format.time(s.submittedAt)}',
+                              style: const TextStyle(fontSize: 12, color: AppColors.textTertiary),
+                            ),
+                            if (s.rejectionReason != null) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'Catatan: ${s.rejectionReason}',
+                                style: const TextStyle(fontSize: 12, color: AppColors.expense),
+                              ),
+                            ],
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                ],
               ),
+            ),
           ],
 
-          const SizedBox(height: 8),
-          const Text(
-            'Catatan: Aplikasi berjalan dalam mode penyimpanan lokal di perangkat karena integrasi cloud/Firebase tidak diaktifkan.',
-            style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
+          const SizedBox(height: 14),
+          const AppCard(
+            backgroundColor: AppColors.surfaceContainerLow,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.info_outline_rounded, size: 18, color: AppColors.primary),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Setelah bukti transfer dikirim, admin bakal mengeceknya dan paketmu langsung aktif begitu disetujui.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.textSecondary,
+                      height: 1.45,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -527,19 +944,63 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
   }
 }
 
-class _SubmissionStatusChip extends StatelessWidget {
-  const _SubmissionStatusChip({required this.status});
+class _StaticQrisPainter extends CustomPainter {
+  const _StaticQrisPainter({required this.seed});
 
-  final String status;
+  final String seed;
 
   @override
-  Widget build(BuildContext context) {
-    final PaymentStatus parsed = PaymentStatus.fromValue(status);
-    final (Color c, Color soft) = switch (parsed) {
-      PaymentStatus.approved => (AppColors.safe, AppColors.safeSoft),
-      PaymentStatus.rejected => (AppColors.risk, AppColors.riskSoft),
-      PaymentStatus.pending => (AppColors.warning, AppColors.warningSoft),
-    };
-    return StatusBadge(label: parsed.label, color: c, softColor: soft);
+  void paint(Canvas canvas, Size size) {
+    const grid = 21;
+    final cell = size.width / grid;
+    final darkPaint = Paint()..color = const Color(0xFF0F172A);
+    final accentPaint = Paint()..color = AppColors.primary;
+
+    bool isFinder(int r, int c) {
+      final inTopLeft = r < 7 && c < 7;
+      final inTopRight = r < 7 && c >= grid - 7;
+      final inBottomLeft = r >= grid - 7 && c < 7;
+      if (!inTopLeft && !inTopRight && !inBottomLeft) return false;
+      final lr = r >= grid - 7 ? r - (grid - 7) : r;
+      final lc = c >= grid - 7 ? c - (grid - 7) : c;
+      if (lr == 0 || lr == 6 || lc == 0 || lc == 6) return true;
+      if (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4) return true;
+      return false;
+    }
+
+    var hash = 2166136261;
+    for (final code in seed.codeUnits) {
+      hash ^= code;
+      hash = (hash * 16777619) & 0x7FFFFFFF;
+    }
+
+    for (var r = 0; r < grid; r++) {
+      for (var c = 0; c < grid; c++) {
+        if (isFinder(r, c)) {
+          canvas.drawRect(
+            Rect.fromLTWH(c * cell, r * cell, cell - 0.5, cell - 0.5),
+            darkPaint,
+          );
+          continue;
+        }
+        // Skip separator rings around finder patterns
+        final nearTL = r <= 7 && c <= 7;
+        final nearTR = r <= 7 && c >= grid - 8;
+        final nearBL = r >= grid - 8 && c <= 7;
+        if (nearTL || nearTR || nearBL) continue;
+
+        final v = ((r * 31 + c * 17 + hash) ^ (r * c + 13)) % 5;
+        if (v == 0 || v == 2) {
+          final isCenterBadge = r >= 9 && r <= 11 && c >= 9 && c <= 11;
+          canvas.drawRect(
+            Rect.fromLTWH(c * cell, r * cell, cell - 0.5, cell - 0.5),
+            isCenterBadge ? accentPaint : darkPaint,
+          );
+        }
+      }
+    }
   }
+
+  @override
+  bool shouldRepaint(covariant _StaticQrisPainter oldDelegate) => oldDelegate.seed != seed;
 }

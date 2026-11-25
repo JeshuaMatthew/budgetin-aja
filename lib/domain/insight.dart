@@ -16,6 +16,32 @@ class Insight {
   final String? actionPayload;
 }
 
+class BudgetOverItem {
+  const BudgetOverItem({
+    required this.categoryId,
+    required this.name,
+    required this.budget,
+    required this.actual,
+  });
+
+  final int categoryId;
+  final String name;
+  final int budget;
+  final int actual;
+}
+
+class LowAccountItem {
+  const LowAccountItem({
+    required this.name,
+    required this.balance,
+    required this.isNegative,
+  });
+
+  final String name;
+  final int balance;
+  final bool isNegative;
+}
+
 class InsightInput {
   const InsightInput({
     required this.monthExpense,
@@ -37,7 +63,7 @@ class InsightInput {
   final int prevMonthExpense;
   final Map<int, int> byCategoryNow;
   final Map<int, int> byCategoryPrev;
-  final List<({int categoryId, String name, int budget, int actual})> budgetOver;
+  final List<BudgetOverItem> budgetOver;
   final int weekdayExpense;
   final int weekendExpense;
   final int weekdayCount;
@@ -45,28 +71,23 @@ class InsightInput {
   final int todayExpense;
   final int dailyLimit;
   final bool dailyLimitExceeded;
-  final List<({String name, int balance, bool isNegative})> lowAccounts;
+  final List<LowAccountItem> lowAccounts;
 }
 
 class InsightEngine {
   InsightEngine._();
 
-  static List<Insight> generate(
-    InsightInput input,
-    Map<int, String> categoryNames,
-  ) {
-    final List<Insight> list = <Insight>[];
+  static List<Insight> generate(InsightInput input, Map<int, String> categoryNames) {
+    final list = <Insight>[];
 
     if (input.lowAccounts.isNotEmpty) {
       final first = input.lowAccounts.first;
       list.add(
         Insight(
-          title: first.isNegative
-              ? 'Saldo ${first.name} minus'
-              : 'Saldo ${first.name} kosong',
+          title: first.isNegative ? 'Saldo ${first.name} minus' : 'Saldo ${first.name} lagi kosong',
           body: first.isNegative
-              ? 'Pengeluaran melebihi saldo sebesar ${Format.rupiah(first.balance.abs())}. Cek kembali transaksi atau top-up.'
-              : 'Saldo ${first.name} saat ini Rp0. Isi saldo atau gunakan akun lain.',
+              ? 'Pengeluaranmu kelewat batas sebesar ${Format.rupiah(first.balance.abs())}. Coba cek lagi catatannya atau isi saldo dulu ya.'
+              : 'Saldo ${first.name} sekarang Rp0. Jangan lupa isi atau pakai dompet lain dulu.',
           severity: InsightSeverity.warning,
           actionPayload: 'accounts',
         ),
@@ -77,9 +98,9 @@ class InsightEngine {
       final b = input.budgetOver.first;
       list.add(
         Insight(
-          title: 'Budget ${b.name} terlampaui',
+          title: 'Budget ${b.name} sudah kelewat',
           body:
-              'Terpakai ${Format.rupiah(b.actual)} dari batas ${Format.rupiah(b.budget)}. Pertimbangkan menunda pengeluaran kategori ini.',
+              'Udah kepakai ${Format.rupiah(b.actual)} dari jatah ${Format.rupiah(b.budget)}. Coba tahan dulu jajan di kategori ini ya.',
           severity: InsightSeverity.warning,
           actionPayload: 'budget',
         ),
@@ -89,9 +110,9 @@ class InsightEngine {
     if (input.dailyLimitExceeded) {
       list.add(
         Insight(
-          title: 'Pengeluaran hari ini di atas batas',
+          title: 'Belanja hari ini cukup tinggi',
           body:
-              'Hari ini kamu sudah belanja ${Format.rupiah(input.todayExpense)} (batas harian ${Format.rupiah(input.dailyLimit)}).',
+              'Hari ini kamu udah keluar ${Format.rupiah(input.todayExpense)}, lewat dari batas aman ${Format.rupiah(input.dailyLimit)}/hari.',
           severity: InsightSeverity.warning,
           actionPayload: 'transactions',
         ),
@@ -99,35 +120,33 @@ class InsightEngine {
     }
 
     if (input.prevMonthExpense > 0 && input.monthExpense > 0) {
-      final double change =
-          ((input.monthExpense - input.prevMonthExpense) /
-                  input.prevMonthExpense) *
-              100;
+      final change =
+          ((input.monthExpense - input.prevMonthExpense) / input.prevMonthExpense) * 100;
       if (change <= -10) {
         list.add(
           Insight(
-            title: 'Pengeluaran lebih hemat bulan ini',
+            title: 'Bulan ini lebih hemat',
             body:
-                'Total pengeluaranmu turun ${Format.percent(change.abs())} dibanding bulan lalu.',
+                'Total pengeluaranmu turun ${Format.percent(change.abs())} dibanding bulan lalu. Pertahankan!',
             severity: InsightSeverity.positive,
             actionPayload: 'analytics',
           ),
         );
       } else if (change >= 15) {
-        String biggestCat = '';
-        int biggestDiff = 0;
-        for (final MapEntry<int, int> e in input.byCategoryNow.entries) {
-          final int diff = e.value - (input.byCategoryPrev[e.key] ?? 0);
+        var biggestCat = '';
+        var biggestDiff = 0;
+        input.byCategoryNow.forEach((catId, val) {
+          final diff = val - (input.byCategoryPrev[catId] ?? 0);
           if (diff > biggestDiff) {
             biggestDiff = diff;
-            biggestCat = categoryNames[e.key] ?? '';
+            biggestCat = categoryNames[catId] ?? '';
           }
-        }
+        });
         list.add(
           Insight(
-            title: 'Pengeluaran naik dibanding bulan lalu',
+            title: 'Pengeluaran naik dari bulan lalu',
             body: biggestCat.isNotEmpty
-                ? 'Naik ${Format.percent(change)} terutama di kategori $biggestCat.'
+                ? 'Naik ${Format.percent(change)}, paling kerasa di kategori $biggestCat.'
                 : 'Pengeluaran bulan ini naik ${Format.percent(change)} dari bulan lalu.',
             severity: InsightSeverity.info,
             actionPayload: 'analytics',
@@ -137,12 +156,12 @@ class InsightEngine {
     }
 
     if (input.weekdayCount > 0 && input.weekendCount > 0) {
-      final double wdAvg = input.weekdayExpense / input.weekdayCount;
-      final double weAvg = input.weekendExpense / input.weekendCount;
+      final wdAvg = input.weekdayExpense / input.weekdayCount;
+      final weAvg = input.weekendExpense / input.weekendCount;
       if (weAvg > wdAvg * 1.3) {
         list.add(
           Insight(
-            title: 'Akhir pekan lebih boros',
+            title: 'Akhir pekan lebih sering jajan',
             body:
                 'Rata-rata pengeluaran akhir pekan ${Format.rupiah(weAvg)}/hari, lebih tinggi dari hari kuliah (${Format.rupiah(wdAvg)}/hari).',
             severity: InsightSeverity.info,
@@ -156,14 +175,13 @@ class InsightEngine {
       list.add(
         Insight(
           title: input.monthExpense == 0
-              ? 'Mulai catat pengeluaran pertamamu'
-              : 'Keuanganmu cukup terkendali',
+              ? 'Yuk mulai catat transaksi pertamamu'
+              : 'Keuanganmu masih aman terkendali',
           body: input.monthExpense == 0
-              ? 'Catat pemasukan dan pengeluaran harian agar Budgetin Aja bisa menghitung batas harian dan insight otomatis.'
-              : 'Belum ada kategori yang melewati budget. Pertahankan kebiasaan mencatat setiap transaksi.',
-          severity: input.monthExpense == 0
-              ? InsightSeverity.info
-              : InsightSeverity.positive,
+              ? 'Catat uang masuk dan jajanmu tiap hari biar Budgetin Aja bisa bantu hitung batas aman harianmu.'
+              : 'Belum ada kategori yang lewat jatah budget. Teruskan kebiasaan catat tiap transaksi ya.',
+          severity:
+              input.monthExpense == 0 ? InsightSeverity.info : InsightSeverity.positive,
           actionPayload: input.monthExpense == 0 ? 'add' : 'analytics',
         ),
       );

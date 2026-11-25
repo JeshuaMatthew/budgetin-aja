@@ -13,7 +13,7 @@ class ParsedNotification {
 
   final String sourceApp;
   final int amount;
-  final TxType type;
+  final String type;
   final String description;
   final DateTime timestamp;
   final AccountType suggestedAccountType;
@@ -23,69 +23,29 @@ class ParsedNotification {
 class NotificationParser {
   NotificationParser._();
 
-  static ParsedNotification? parse({
-    required String title,
-    required String body,
-    DateTime? timestamp,
-  }) {
-    final String combined = '$title $body'.trim();
-    if (combined.isEmpty) return null;
-
-    final int? amount = _extractAmount(body) ?? _extractAmount(title);
-    if (amount == null || amount <= 0) return null;
-
-    final String lower = combined.toLowerCase();
-
-    final bool isIncome = lower.contains('dana masuk') ||
-        lower.contains('menerima transfer') ||
-        lower.contains('transfer masuk') ||
-        lower.contains('uang masuk') ||
-        lower.contains('top up berhasil') ||
-        lower.contains('cashback') ||
-        lower.contains('kredit') ||
-        lower.contains('gaji') ||
-        lower.contains('kiriman');
-
-    final TxType type = isIncome ? TxType.income : TxType.expense;
-    final String sourceApp = _detectSource(title, lower);
-    final AccountType accountType = _detectAccountType(title.toLowerCase(), lower);
-    final String? catKeyword = detectCategoryKeyword(lower, type);
-
-    return ParsedNotification(
-      sourceApp: sourceApp,
-      amount: amount,
-      type: type,
-      description: body.trim().isNotEmpty ? body.trim() : title.trim(),
-      timestamp: timestamp ?? DateTime.now(),
-      suggestedAccountType: accountType,
-      suggestedCategoryKeyword: catKeyword,
-    );
-  }
-
   static int? _extractAmount(String text) {
-    final RegExp rpMatch = RegExp(
+    final rpMatch = RegExp(
       r'(?:rp|idr)\.?\s*([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]+)(?:,[0-9]{2})?',
       caseSensitive: false,
-    );
-    final Match? m = rpMatch.firstMatch(text);
-    if (m != null) {
-      final String digits = (m.group(1) ?? '').replaceAll(RegExp(r'[^0-9]'), '');
-      final int? val = int.tryParse(digits);
+    ).firstMatch(text);
+    if (rpMatch != null) {
+      final digits = (rpMatch.group(1) ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+      final val = int.tryParse(digits);
       if (val != null && val > 0) return val;
     }
 
-    final RegExp numMatch = RegExp(r'\b([0-9]{1,3}(?:[.,][0-9]{3})+)\b');
-    final Match? m2 = numMatch.firstMatch(text);
-    if (m2 != null) {
-      final String digits = (m2.group(1) ?? '').replaceAll(RegExp(r'[^0-9]'), '');
-      return int.tryParse(digits);
+    final numMatch = RegExp(r'\b([0-9]{1,3}(?:[.,][0-9]{3})+)\b').firstMatch(text);
+    if (numMatch != null) {
+      final digits = (numMatch.group(1) ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+      final val = int.tryParse(digits);
+      if (val != null && val > 0) return val;
     }
     return null;
   }
 
   static String _detectSource(String title, String lower) {
-    final String tLower = title.toLowerCase();
-    for (final String text in <String>[tLower, lower]) {
+    final tLower = title.toLowerCase();
+    for (final text in [tLower, lower]) {
       if (text.contains('gopay')) return 'GoPay';
       if (text.contains('shopeepay')) return 'ShopeePay';
       if (RegExp(r'\bovo\b').hasMatch(text)) return 'OVO';
@@ -93,22 +53,20 @@ class NotificationParser {
       if (text.contains('mandiri') || text.contains('livin')) return 'Mandiri';
       if (RegExp(r'\bbri\b|brimo').hasMatch(text)) return 'BRI';
       if (RegExp(r'\bbni\b').hasMatch(text)) return 'BNI';
-      if (RegExp(r'\bdana\b').hasMatch(text) && !text.contains('dana masuk')) {
-        return 'DANA';
-      }
+      if (RegExp(r'\bdana\b').hasMatch(text) && !text.contains('dana masuk')) return 'DANA';
       if (text.contains('qris')) return 'QRIS';
     }
-    return title.trim().isEmpty ? 'E-Wallet / Bank' : title.trim();
+    return title.trim().isNotEmpty ? title.trim() : 'E-Wallet / Bank';
   }
 
   static AccountType _detectAccountType(String tLower, String lower) {
-    for (final String text in <String>[tLower, lower]) {
+    for (final text in [tLower, lower]) {
       if (text.contains('gopay') ||
           RegExp(r'\bovo\b').hasMatch(text) ||
           text.contains('shopeepay') ||
           text.contains('linkaja') ||
           (RegExp(r'\bdana\b').hasMatch(text) && !text.contains('dana masuk'))) {
-        return AccountType.eWallet;
+        return AccountType.ewallet;
       }
       if (text.contains('bca') ||
           text.contains('mandiri') ||
@@ -124,12 +82,10 @@ class NotificationParser {
     return AccountType.other;
   }
 
-  static String? detectCategoryKeyword(String lower, TxType type) {
+  static String? detectCategoryKeyword(String lower, String type) {
     if (type == TxType.income) {
       if (lower.contains('beasiswa')) return 'beasiswa';
-      if (lower.contains('freelance') || lower.contains('proyek')) {
-        return 'freelance';
-      }
+      if (lower.contains('freelance') || lower.contains('proyek')) return 'freelance';
       if (lower.contains('ortu') ||
           lower.contains('mama') ||
           lower.contains('ayah') ||
@@ -155,9 +111,7 @@ class NotificationParser {
         lower.contains('alfamart')) {
       return 'makan';
     }
-    if (lower.contains('bensin') ||
-        lower.contains('pertamina') ||
-        lower.contains('shell')) {
+    if (lower.contains('bensin') || lower.contains('pertamina') || lower.contains('shell')) {
       return 'bensin';
     }
     if (lower.contains('bus') ||
@@ -182,5 +136,39 @@ class NotificationParser {
     }
     if (lower.contains('kos') || lower.contains('listrik')) return 'kos';
     return null;
+  }
+
+  static ParsedNotification? parse({
+    required String title,
+    required String body,
+    DateTime? timestamp,
+  }) {
+    final combined = '$title $body'.trim();
+    if (combined.isEmpty) return null;
+
+    final amount = _extractAmount(body) ?? _extractAmount(title);
+    if (amount == null || amount <= 0) return null;
+
+    final lower = combined.toLowerCase();
+    final isIncome = lower.contains('dana masuk') ||
+        lower.contains('menerima transfer') ||
+        lower.contains('transfer masuk') ||
+        lower.contains('uang masuk') ||
+        lower.contains('top up berhasil') ||
+        lower.contains('cashback') ||
+        lower.contains('kredit') ||
+        lower.contains('gaji') ||
+        lower.contains('kiriman');
+
+    final type = isIncome ? TxType.income : TxType.expense;
+    return ParsedNotification(
+      sourceApp: _detectSource(title, lower),
+      amount: amount,
+      type: type,
+      description: body.trim().isNotEmpty ? body.trim() : title.trim(),
+      timestamp: timestamp ?? DateTime.now(),
+      suggestedAccountType: _detectAccountType(title.toLowerCase(), lower),
+      suggestedCategoryKeyword: detectCategoryKeyword(lower, type),
+    );
   }
 }

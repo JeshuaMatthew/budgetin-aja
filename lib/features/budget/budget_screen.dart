@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/charts.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/expressive_shapes.dart';
 import '../../core/widgets/transaction_tiles.dart';
 import '../../data/app_database.dart';
 import '../../data/budget_repository.dart';
@@ -18,727 +19,818 @@ class BudgetScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final AsyncValue<DashboardData?> dash = ref.watch(dashboardProvider);
-    final AsyncValue<List<SavingsGoal>> goals = ref.watch(goalsProvider);
-    final User? user = ref.watch(_userProvider).valueOrNull;
+    final dashboard = ref.watch(dashboardProvider);
+    final currentUser = ref.watch(currentUserProvider);
+    final goals = ref.watch(goalsProvider);
 
-    final DashboardData? d = dash.valueOrNull;
+    if (dashboard == null) {
+      return const Center(child: ExpressiveLoadingIndicator());
+    }
+
+    final income = (currentUser?.monthlyIncome ?? 0) > 0
+        ? currentUser!.monthlyIncome
+        : (dashboard.income > 0 ? dashboard.income : 2000000);
+    final recommended = BudgetRepository.recommend(income);
+
+    final usageColor = dashboard.budgetUsagePercent > 100
+        ? AppColors.expense
+        : dashboard.budgetUsagePercent > 80
+            ? AppColors.warning
+            : AppColors.income;
+    final usageSoft = dashboard.budgetUsagePercent > 100
+        ? AppColors.expenseSoft
+        : dashboard.budgetUsagePercent > 80
+            ? AppColors.warningSoft
+            : AppColors.incomeSoft;
 
     return Scaffold(
+      backgroundColor: AppColors.background,
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => showBudgetSheet(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Budget'),
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
+        onPressed: () => _BudgetSheet.show(context),
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('Atur Budget', style: TextStyle(fontWeight: FontWeight.w700)),
       ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 110),
-          children: [
-            PageHeader(
-              title: 'Budget',
-              subtitle: Format.monthYear(DateTime.now()),
-            ),
-            const SizedBox(height: 12),
-
-            if (d != null && d.budgets.isEmpty)
-              AppCard(
-                color: AppColors.primarySoft,
-                borderColor: Colors.transparent,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.auto_awesome_outlined,
-                            color: AppColors.primary, size: 18),
-                        const SizedBox(width: 8),
-                        Text('Rekomendasi untukmu',
-                            style: Theme.of(context).textTheme.titleMedium),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      user == null || user.monthlyIncome <= 0
-                          ? 'Isi pemasukan bulananmu di Profil supaya kami '
-                              'bisa merekomendasikan pembagian budget.'
-                          : 'Berdasarkan pemasukan '
-                              '${Format.rupiah(user.monthlyIncome)} per bulan.',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                    if (user != null && user.monthlyIncome > 0) ...[
-                      const SizedBox(height: 12),
-                      for (final ({String label, double ratio, int amount})
-                          r in BudgetRepository.recommend(user.monthlyIncome))
-                        KeyValueRow(
-                          label: r.label,
-                          value: Format.rupiah(r.amount),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+        children: [
+          PageHeader(title: 'Budget & Target', subtitle: Format.monthYear(DateTime.now())),
+          const SizedBox(height: 8),
+          if (dashboard.budgets.isEmpty)
+            AppCard(
+              backgroundColor: AppColors.primarySoft,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.auto_awesome_rounded, color: AppColors.primary, size: 20),
+                      SizedBox(width: 8),
+                      Text(
+                        'Rekomendasi pembagian',
+                        style: TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                          letterSpacing: -0.2,
                         ),
-                      const SizedBox(height: 8),
-                      FilledButton.tonal(
-                        onPressed: () => showBudgetSheet(
-                          context,
-                          prefill:
-                              BudgetRepository.recommend(user.monthlyIncome),
-                        ),
-                        child: const Text('Gunakan rekomendasi ini'),
                       ),
                     ],
-                  ],
-                ),
-              ),
-
-            if (d != null && d.budgets.isNotEmpty) ...[
-              AppCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text('Pemakaian budget bulan ini',
-                              style: Theme.of(context).textTheme.titleMedium),
-                        ),
-                        StatusBadge(
-                          label:
-                              '${Format.percent(d.budgetUsagePercent)} terpakai',
-                          color: d.budgetUsagePercent >= 100
-                              ? AppColors.risk
-                              : d.budgetUsagePercent >= 85
-                                  ? AppColors.warning
-                                  : AppColors.safe,
-                          softColor: d.budgetUsagePercent >= 100
-                              ? AppColors.riskSoft
-                              : d.budgetUsagePercent >= 85
-                                  ? AppColors.warningSoft
-                                  : AppColors.safeSoft,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    ...d.budgets.map(
-                      (BudgetProgress b) => BudgetVsActualBar(
-                        label: b.category.name,
-                        budget: b.budget,
-                        actual: b.actual,
-                        color: AppColors.colorAt(b.category.colorIndex),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Dari pemasukan ${Format.rupiah(income)}/bulan, pembagian ini paling pas buat kamu:',
+                    style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
+                  ),
+                  const SizedBox(height: 12),
+                  const Divider(height: 1),
+                  const SizedBox(height: 10),
+                  for (final r in recommended)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${r.label} (${(r.ratio * 100).round()}%)',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            Format.rupiah(r.amount),
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                              fontFeatures: AppTheme.tabularFigures,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: () => showBudgetSheet(context),
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      label: const Text('Atur budget'),
-                      style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 46)),
-                    ),
-                  ],
-                ),
+                  const SizedBox(height: 14),
+                  FilledButton(
+                    onPressed: () => _BudgetSheet.show(context, prefill: recommended),
+                    child: const Text('Pakai pembagian ini'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 14),
-              AppCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Batas pengeluaran harian',
-                        style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            Format.rupiah(d.forecast.dailyLimit),
-                            style: const TextStyle(
-                                fontSize: 28,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.primary),
+            )
+          else
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Sejauh mana budgetmu terpakai',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary,
+                            letterSpacing: -0.2,
                           ),
                         ),
-                        Text('/ hari',
-                            style: Theme.of(context).textTheme.bodyMedium),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Dihitung dari saldo ${Format.rupiah(d.balance)} '
-                      'dibagi ${d.forecast.remainingDays} hari tersisa. '
-                      'Hari ini sudah terpakai ${Format.rupiah(d.todayExpense)}.',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                    const SizedBox(height: 12),
-                    LabeledProgress(
-                      percent: d.forecast.dailyLimit == 0
-                          ? 0
-                          : (d.todayExpense / d.forecast.dailyLimit) * 100,
-                      color: d.todayExpense > d.forecast.dailyLimit
-                          ? AppColors.warning
-                          : AppColors.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      StatusBadge(
+                        label: Format.percent(dashboard.budgetUsagePercent),
+                        color: usageColor,
+                        softColor: usageSoft,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  for (var i = 0; i < dashboard.budgets.length; i++) ...[
+                    if (i > 0) const Divider(height: 1),
+                    BudgetVsActualBar(
+                      label: dashboard.budgets[i].category.name,
+                      budget: dashboard.budgets[i].budget,
+                      actual: dashboard.budgets[i].actual,
+                      color: AppColors.colorAt(dashboard.budgets[i].category.colorIndex),
                     ),
                   ],
-                ),
+                  const SizedBox(height: 12),
+                  FilledButton.tonal(
+                    onPressed: () => _BudgetSheet.show(context),
+                    child: const Text('Atur budget'),
+                  ),
+                ],
               ),
-            ] else if (d != null) ...[
-              const SizedBox(height: 12),
-              EmptyState(
-                title: 'Belum ada budget',
-                message:
-                    'Tentukan berapa yang boleh dipakai tiap kategori bulan ini '
-                    'supaya pengeluaranmu lebih terkendali.',
-                actionLabel: 'Buat budget',
-                onAction: () => showBudgetSheet(context),
-                icon: Icons.pie_chart_outline,
-              ),
-            ],
-
-            SectionHeader(
-              title: 'Target tabungan',
-              actionLabel: 'Tambah',
-              onAction: () => showGoalSheet(context),
             ),
-            if ((goals.valueOrNull ?? const <SavingsGoal>[]).isEmpty)
-              AppCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Belum ada target tabungan',
-                        style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Punya rencana beli HP, laptop, atau dana darurat? '
-                      'Buat target supaya progressnya kelihatan.',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                    const SizedBox(height: 14),
-                    FilledButton.tonal(
-                      onPressed: () => showGoalSheet(context),
-                      child: const Text('Buat target'),
-                    ),
-                  ],
+          const SizedBox(height: 14),
+          AppCard(
+            backgroundColor: AppColors.surfaceContainerLow,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Jatah pengeluaran harian',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                    letterSpacing: -0.2,
+                  ),
                 ),
-              )
-            else
-              for (final SavingsGoal g
-                  in goals.valueOrNull ?? const <SavingsGoal>[])
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _GoalCard(goal: g),
+                const SizedBox(height: 6),
+                KeyValueRow(
+                  label: 'Aman dipakai hari ini',
+                  value: Format.rupiah(dashboard.forecast.dailyLimit),
                 ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-final StreamProvider<User> _userProvider = StreamProvider<User>((Ref ref) {
-  final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) return const Stream<User>.empty();
-  return ref.watch(profileRepositoryProvider).watchUser(userId);
-});
-
-class _GoalCard extends StatelessWidget {
-  const _GoalCard({required this.goal});
-
-  final SavingsGoal goal;
-
-  @override
-  Widget build(BuildContext context) {
-    final double pct = goal.targetAmount == 0
-        ? 0
-        : (goal.currentAmount / goal.targetAmount) * 100;
-    return AppCard(
-      onTap: () => showGoalSheet(context, edit: goal),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.flag_outlined, color: AppColors.primary),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(goal.name,
-                    style: const TextStyle(
-                        fontSize: 15.5, fontWeight: FontWeight.w700)),
+                KeyValueRow(
+                  label: 'Sudah keluar hari ini',
+                  value: Format.rupiah(dashboard.todayExpense),
+                  valueColor: dashboard.forecast.dailyLimit > 0 &&
+                          dashboard.todayExpense > dashboard.forecast.dailyLimit
+                      ? AppColors.expense
+                      : AppColors.income,
+                ),
+                KeyValueRow(
+                  label: 'Sisa hari bulan ini',
+                  value: '${dashboard.forecast.remainingDays} hari',
+                ),
+              ],
+            ),
+          ),
+          SectionHeader(
+            title: 'Tabungan impian',
+            actionLabel: 'Tambah',
+            onAction: () => _GoalSheet.show(context),
+          ),
+          if (goals.isEmpty)
+            EmptyState(
+              icon: Icons.track_changes_rounded,
+              title: 'Belum ada target tabungan',
+              message:
+                  'Yuk pasang target, misalnya beli laptop baru, dana darurat, atau buat keperluan kuliah.',
+              actionLabel: 'Tambah target',
+              onAction: () => _GoalSheet.show(context),
+            )
+          else
+            for (var i = 0; i < goals.length; i++) ...[
+              Builder(
+                builder: (context) {
+                  final g = goals[i];
+                  final pct = g.targetAmount <= 0 ? 0.0 : (g.currentAmount / g.targetAmount) * 100;
+                  final done = pct >= 100;
+                  return Padding(
+                    padding: EdgeInsets.only(bottom: i == goals.length - 1 ? 0 : 6),
+                    child: AppCard(
+                      backgroundColor: done ? AppColors.incomeSoft : null,
+                      borderRadius: expressiveGroupRadius(
+                        i,
+                        goals.length,
+                        outer: 28,
+                        inner: 10,
+                      ),
+                      onTap: () => _GoalSheet.show(context, editGoal: g),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  g.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              StatusBadge(
+                                label: Format.percent(pct),
+                                color: done ? AppColors.income : AppColors.primary,
+                                softColor: done ? AppColors.incomeSoft : AppColors.primarySoft,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          LabeledProgress(
+                            percent: pct,
+                            color: done ? AppColors.income : AppColors.primary,
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Terkumpul',
+                                      style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
+                                    ),
+                                    Text(
+                                      Format.rupiah(g.currentAmount),
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.textPrimary,
+                                        fontFeatures: AppTheme.tabularFigures,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Target',
+                                      style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
+                                    ),
+                                    Text(
+                                      Format.rupiah(g.targetAmount),
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.textPrimary,
+                                        fontFeatures: AppTheme.tabularFigures,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  const Text(
+                                    'Tenggat',
+                                    style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
+                                  ),
+                                  Text(
+                                    g.targetDate != null ? Format.date(g.targetDate!) : '-',
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textPrimary,
+                                      fontFeatures: AppTheme.tabularFigures,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
               ),
-              Text(Format.percent(pct, decimalDigits: 1),
-                  style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.primary)),
             ],
-          ),
-          const SizedBox(height: 12),
-          LabeledProgress(percent: pct, color: AppColors.primary),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Text('Terkumpul ${Format.rupiah(goal.currentAmount)}',
-                  style: const TextStyle(
-                      fontSize: 12.5, color: AppColors.textSecondary)),
-              const Spacer(),
-              Text('Target ${Format.rupiah(goal.targetAmount)}',
-                  style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary)),
-            ],
-          ),
-          if (goal.targetDate != null) ...[
-            const SizedBox(height: 6),
-            Text('Tenggat ${Format.date(goal.targetDate!)}',
-                style: const TextStyle(
-                    fontSize: 12, color: AppColors.textTertiary)),
-          ],
         ],
       ),
     );
   }
 }
 
-Future<void> showBudgetSheet(
-  BuildContext context, {
-  List<({String label, double ratio, int amount})>? prefill,
-}) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (BuildContext context) => Padding(
-      padding:
-          EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: _BudgetSheet(prefill: prefill),
-    ),
-  );
-}
-
 class _BudgetSheet extends ConsumerStatefulWidget {
   const _BudgetSheet({this.prefill});
 
-  final List<({String label, double ratio, int amount})>? prefill;
+  final List<BudgetRecommendation>? prefill;
+
+  static Future<void> show(BuildContext context, {List<BudgetRecommendation>? prefill}) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (_) => _BudgetSheet(prefill: prefill),
+    );
+  }
 
   @override
   ConsumerState<_BudgetSheet> createState() => _BudgetSheetState();
 }
 
 class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
-  final Map<int, TextEditingController> _controllers =
-      <int, TextEditingController>{};
-  bool _busy = false;
-  bool _prefillApplied = false;
+  static const Map<String, String> _preferredNames = {
+    'Food': 'Makan',
+    'Transportation': 'Bus',
+    'Education': 'Buku',
+    'Bills': 'Internet',
+    'Lifestyle': 'Entertainment',
+    'Housing': 'Kos',
+    'Others': 'Other',
+  };
+
+  static const Map<String, int> _preferredColorIndex = {
+    'Food': 0,
+    'Transportation': 1,
+    'Education': 2,
+    'Bills': 3,
+    'Lifestyle': 4,
+    'Housing': 5,
+    'Others': 6,
+  };
+
+  final Map<int, TextEditingController> _controllers = {};
+  bool _initialized = false;
 
   @override
   void dispose() {
-    for (final TextEditingController c in _controllers.values) {
+    for (final c in _controllers.values) {
       c.dispose();
     }
     super.dispose();
   }
 
-  void _applyPrefillIfNeeded(List<Category> shown) {
-    if (_prefillApplied || widget.prefill == null) return;
-    _prefillApplied = true;
-    const Map<String, String> preferredNames = <String, String>{
-      'Food': 'Makan',
-      'Transportation': 'Bus',
-      'Education': 'Buku',
-      'Bills': 'Internet',
-      'Lifestyle': 'Entertainment',
-      'Housing': 'Kos',
-      'Others': 'Other',
-    };
-    const Map<String, int> preferredColorIndex = <String, int>{
-      'Food': 0,
-      'Transportation': 1,
-      'Education': 2,
-      'Bills': 3,
-      'Lifestyle': 4,
-      'Housing': 5,
-      'Others': 6,
-    };
+  void _initControllers(List<CategoryModel> expenseCats, List<BudgetModel> monthBudgets) {
+    if (_initialized) return;
+    _initialized = true;
 
-    for (final item in widget.prefill!) {
-      final String? name = preferredNames[item.label];
-      final int? colorIdx = preferredColorIndex[item.label];
-      Category? target =
-          shown.where((Category c) => c.name == name).firstOrNull;
-      if (target == null && colorIdx != null) {
-        target = shown.where((Category c) => c.colorIndex == colorIdx).firstOrNull;
-      }
-      if (target != null) {
-        _controllers.putIfAbsent(
-          target.id,
-          () => TextEditingController(),
-        ).text = Format.number(item.amount);
+    final byCat = {for (final b in monthBudgets) b.categoryId: b.amount};
+    for (final c in expenseCats) {
+      final existing = byCat[c.id];
+      _controllers[c.id] = TextEditingController(text: existing != null ? '$existing' : '');
+    }
+
+    final prefill = widget.prefill;
+    if (prefill != null) {
+      for (final item in prefill) {
+        final prefName = _preferredNames[item.label];
+        final prefColor = _preferredColorIndex[item.label];
+        final target = expenseCats.where((c) => c.name == prefName).firstOrNull ??
+            (prefColor != null
+                ? expenseCats.where((c) => c.colorIndex == prefColor).firstOrNull
+                : null);
+        if (target != null && _controllers.containsKey(target.id)) {
+          _controllers[target.id]!.text = '${item.amount}';
+        }
       }
     }
+  }
+
+  void _save(List<CategoryModel> expenseCats, List<BudgetModel> monthBudgets) {
+    final userId = ref.read(currentUserIdProvider);
+    if (userId == null) return;
+    final repo = ref.read(budgetRepoProvider);
+    final mk = Month.key(DateTime.now());
+    final byCat = {for (final b in monthBudgets) b.categoryId: b};
+
+    for (final c in expenseCats) {
+      final raw = _controllers[c.id]?.text ?? '';
+      final amount = Validators.parseAmountInt(raw);
+      final existing = byCat[c.id];
+      if (amount == null || amount <= 0) {
+        if (existing != null) repo.delete(existing.id);
+        continue;
+      }
+      repo.upsert(userId: userId, categoryId: c.id, monthKey: mk, amount: amount);
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Budget tersimpan.')),
+    );
+    Navigator.of(context).pop();
+  }
+
+  void _clearAll(List<BudgetModel> monthBudgets) {
+    final repo = ref.read(budgetRepoProvider);
+    for (final b in monthBudgets) {
+      repo.delete(b.id);
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Semua budget bulan ini dihapus.')),
+    );
+    Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final List<Category> shown = ref.watch(expenseCategoriesProvider);
-    final List<Budget> existing =
-        ref.watch(monthBudgetsProvider).valueOrNull ?? const <Budget>[];
-    final Map<int, Budget> byCategory = <int, Budget>{
-      for (final Budget b in existing) b.categoryId: b,
-    };
-    _applyPrefillIfNeeded(shown);
+    final expenseCats = ref.watch(expenseCategoriesProvider);
+    final monthBudgets = ref.watch(monthBudgetsProvider);
+    _initControllers(expenseCats, monthBudgets);
 
-    return ConstrainedBox(
-      constraints:
-          BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.9),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 44,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 16),
-                decoration: BoxDecoration(
-                  color: AppColors.border,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-            ),
-            Text('Budget ${Format.monthYear(DateTime.now())}',
-                style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 6),
-            Text(
-              'Isi nominal yang boleh dipakai bulan ini. Biarkan kosong '
-              'untuk kategori tanpa budget.',
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 18),
-            for (final Category c in shown) ...[
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Row(
-                  children: [
-                    CategoryAvatar(
-                        icon: c.icon, colorIndex: c.colorIndex, size: 34),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(c.name,
-                          style: const TextStyle(
-                              fontSize: 14.5, fontWeight: FontWeight.w600)),
-                    ),
-                    SizedBox(
-                      width: 140,
-                      child: TextFormField(
-                        controller: _controllers.putIfAbsent(
-                          c.id,
-                          () => TextEditingController(
-                            text: byCategory[c.id] == null
-                                ? ''
-                                : Format.number(byCategory[c.id]!.amount),
-                          ),
-                        ),
-                        keyboardType: TextInputType.number,
-                        textAlign: TextAlign.right,
-                        inputFormatters: <TextInputFormatter>[
-                          FilteringTextInputFormatter.digitsOnly,
-                        ],
-                        style: const TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.w700),
-                        decoration: const InputDecoration(
-                          hintText: 'Rp0',
-                          isDense: true,
-                          prefixText: 'Rp ',
-                          prefixStyle: TextStyle(
-                              fontSize: 13, color: AppColors.textTertiary),
-                        ),
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.88),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            14,
+            20,
+            20 + MediaQuery.of(context).viewInsets.bottom,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SheetHandle(),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Budget ${Format.monthYear(DateTime.now())}',
+                      style: const TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                        letterSpacing: -0.3,
                       ),
                     ),
-                  ],
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded, color: AppColors.textTertiary),
+                  ),
+                ],
+              ),
+              const Text(
+                'Atur jatah pengeluaran tiap kategori bulan ini. Kosongkan aja kalau kategori itu nggak perlu batas.',
+                style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary, height: 1.4),
+              ),
+              const SizedBox(height: 14),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: expenseCats.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (_, idx) {
+                    final c = expenseCats[idx];
+                    return Row(
+                      children: [
+                        CategoryAvatar(icon: c.icon, colorIndex: c.colorIndex, size: 36),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            c.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        SizedBox(
+                          width: 142,
+                          child: TextField(
+                            controller: _controllers[c.id],
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                            textAlign: TextAlign.right,
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: AppTheme.tabularFigures,
+                            ),
+                            decoration: const InputDecoration(
+                              prefixText: 'Rp ',
+                              hintText: '0',
+                              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
-            ],
-            const SizedBox(height: 8),
-            FilledButton(
-              onPressed: _busy ? null : () => _save(shown, byCategory),
-              child: Text(_busy ? 'Menyimpan...' : 'Simpan budget'),
-            ),
-            if (existing.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              TextButton(
-                onPressed: _busy ? null : _clearAll,
-                child: const Text('Hapus semua budget bulan ini'),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () => _save(expenseCats, monthBudgets),
+                child: const Text('Simpan Budget'),
               ),
+              if (monthBudgets.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () => _clearAll(monthBudgets),
+                  child: const Text('Hapus semua budget bulan ini'),
+                ),
+              ],
             ],
-            const SizedBox(height: 8),
-          ],
+          ),
         ),
       ),
     );
   }
-
-  Future<void> _save(
-    List<Category> shown,
-    Map<int, Budget> byCategory,
-  ) async {
-    final int? userId = ref.read(currentUserProvider);
-    if (userId == null) return;
-    final int monthKey = Month.key(DateTime.now());
-    setState(() => _busy = true);
-    final repo = ref.read(budgetRepositoryProvider);
-    try {
-      for (final Category c in shown) {
-        final String raw = _controllers[c.id]?.text ?? '';
-        final int? amount = Validators.parseInt(raw);
-        final Budget? current = byCategory[c.id];
-        if (amount == null || amount <= 0) {
-          if (current != null) await repo.delete(current.id);
-          continue;
-        }
-        await repo.upsert(
-          userId: userId,
-          categoryId: c.id,
-          monthKey: monthKey,
-          amount: amount,
-        );
-      }
-      if (!mounted) return;
-      Navigator.of(context).pop();
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Budget tersimpan.')));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _clearAll() async {
-    final List<Budget> existing =
-        ref.read(monthBudgetsProvider).valueOrNull ?? const <Budget>[];
-    final repo = ref.read(budgetRepositoryProvider);
-    for (final Budget b in existing) {
-      await repo.delete(b.id);
-    }
-    if (mounted) Navigator.of(context).pop();
-  }
-}
-
-const List<String> kGoalTypes = <String>[
-  'HP',
-  'Laptop',
-  'Liburan',
-  'Uang kuliah',
-  'Dana darurat',
-  'Motor',
-  'Lainnya',
-];
-
-Future<void> showGoalSheet(BuildContext context, {SavingsGoal? edit}) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (BuildContext context) => Padding(
-      padding:
-          EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: _GoalSheet(edit: edit),
-    ),
-  );
 }
 
 class _GoalSheet extends ConsumerStatefulWidget {
-  const _GoalSheet({this.edit});
+  const _GoalSheet({this.editGoal});
 
-  final SavingsGoal? edit;
+  final SavingsGoalModel? editGoal;
+
+  static Future<void> show(BuildContext context, {SavingsGoalModel? editGoal}) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (_) => _GoalSheet(editGoal: editGoal),
+    );
+  }
 
   @override
   ConsumerState<_GoalSheet> createState() => _GoalSheetState();
 }
 
 class _GoalSheetState extends ConsumerState<_GoalSheet> {
-  final GlobalKey<FormState> _key = GlobalKey<FormState>();
-  late final TextEditingController _name =
-      TextEditingController(text: widget.edit?.name ?? '');
-  late final TextEditingController _target = TextEditingController(
-      text: widget.edit == null
-          ? ''
-          : Format.number(widget.edit!.targetAmount));
-  late final TextEditingController _current = TextEditingController(
-      text: widget.edit == null
-          ? ''
-          : Format.number(widget.edit!.currentAmount));
+  static const List<String> _goalPresets = [
+    'HP',
+    'Laptop',
+    'Liburan',
+    'Uang kuliah',
+    'Dana darurat',
+    'Motor',
+    'Lainnya',
+  ];
+
+  late TextEditingController _nameCtrl;
+  late TextEditingController _targetCtrl;
+  late TextEditingController _currentCtrl;
   DateTime? _targetDate;
-  bool _busy = false;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _targetDate = widget.edit?.targetDate;
+    final edit = widget.editGoal;
+    if (edit != null) {
+      _nameCtrl = TextEditingController(text: edit.name);
+      _targetCtrl = TextEditingController(text: '${edit.targetAmount}');
+      _currentCtrl = TextEditingController(text: '${edit.currentAmount}');
+      _targetDate = edit.targetDate;
+    } else {
+      _nameCtrl = TextEditingController();
+      _targetCtrl = TextEditingController();
+      _currentCtrl = TextEditingController();
+    }
   }
 
   @override
   void dispose() {
-    _name.dispose();
-    _target.dispose();
-    _current.dispose();
+    _nameCtrl.dispose();
+    _targetCtrl.dispose();
+    _currentCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _save() async {
-    if (!(_key.currentState?.validate() ?? false)) return;
-    final int? userId = ref.read(currentUserProvider);
-    if (userId == null) return;
-    setState(() => _busy = true);
-    final repo = ref.read(financeRepositoryProvider);
-    try {
-      if (widget.edit != null) {
-        await repo.updateGoal(
-          widget.edit!.id,
-          name: _name.text,
-          targetAmount: Validators.parseInt(_target.text) ?? 0,
-          currentAmount: Validators.parseInt(_current.text) ?? 0,
-          targetDate: _targetDate,
-        );
-      } else {
-        await repo.addGoal(
-          userId,
-          name: _name.text,
-          targetAmount: Validators.parseInt(_target.text) ?? 0,
-          currentAmount: Validators.parseInt(_current.text) ?? 0,
-          targetDate: _targetDate,
-        );
-      }
-      if (!mounted) return;
-      Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-            content: Text(widget.edit != null
-                ? 'Target diperbarui.'
-                : 'Target tabungan dibuat.')),
-      );
-    } finally {
-      if (mounted) setState(() => _busy = false);
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _targetDate ?? DateTime(now.year, now.month + 3, now.day),
+      firstDate: DateTime(now.year - 1),
+      lastDate: DateTime(now.year + 15),
+    );
+    if (picked != null) {
+      setState(() => _targetDate = DateTime(picked.year, picked.month, picked.day, 12));
     }
   }
 
-  Future<void> _delete() async {
-    if (widget.edit == null) return;
-    await ref.read(financeRepositoryProvider).deleteGoal(widget.edit!.id);
-    if (mounted) Navigator.of(context).pop();
+  void _save() {
+    setState(() => _error = null);
+    final nameErr = Validators.requiredField(_nameCtrl.text, 'Nama');
+    if (nameErr != null) {
+      setState(() => _error = nameErr);
+      return;
+    }
+    final targetErr = Validators.amount(_targetCtrl.text);
+    if (targetErr != null) {
+      setState(() => _error = targetErr);
+      return;
+    }
+    final userId = ref.read(currentUserIdProvider);
+    if (userId == null) return;
+    final targetAmount = Validators.parseAmountInt(_targetCtrl.text) ?? 0;
+    final currentAmount = Validators.parseAmountInt(_currentCtrl.text) ?? 0;
+    final repo = ref.read(financeRepoProvider);
+
+    if (widget.editGoal != null) {
+      repo.updateGoal(
+        widget.editGoal!.id,
+        name: _nameCtrl.text,
+        targetAmount: targetAmount,
+        currentAmount: currentAmount,
+        targetDate: _targetDate,
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Target diperbarui.')),
+      );
+    } else {
+      repo.addGoal(
+        userId,
+        name: _nameCtrl.text,
+        targetAmount: targetAmount,
+        currentAmount: currentAmount,
+        targetDate: _targetDate,
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Target tabungan dibuat.')),
+      );
+    }
+    Navigator.of(context).pop();
+  }
+
+  void _delete() {
+    final edit = widget.editGoal;
+    if (edit == null) return;
+    ref.read(financeRepoProvider).deleteGoal(edit.id);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Target dihapus.')),
+    );
+    Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-      child: Form(
-        key: _key,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 44,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 16),
-                decoration: BoxDecoration(
-                  color: AppColors.border,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.edit != null
-                        ? 'Ubah target tabungan'
-                        : 'Target tabungan baru',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                ),
-                if (widget.edit != null)
-                  IconButton(
-                    onPressed: _delete,
-                    icon: const Icon(Icons.delete_outline,
-                        color: AppColors.expense),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 8,
-              children: kGoalTypes
-                  .map(
-                    (String t) => ChoiceChip(
-                      label: Text(t),
-                      selected: _name.text == t,
-                      onSelected: (_) => setState(() => _name.text = t),
+    final edit = widget.editGoal;
+
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          14,
+          20,
+          20 + MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SheetHandle(),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      edit != null ? 'Ubah Target Tabungan' : 'Target Tabungan Baru',
+                      style: const TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                        letterSpacing: -0.3,
+                      ),
                     ),
-                  )
-                  .toList(),
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _name,
-              decoration: const InputDecoration(
-                labelText: 'Nama target',
-                hintText: 'Beli Laptop',
-                prefixIcon: Icon(Icons.flag_outlined),
+                  ),
+                  if (edit != null)
+                    IconButton(
+                      onPressed: _delete,
+                      icon: const Icon(Icons.delete_outline_rounded, color: AppColors.expense),
+                      tooltip: 'Hapus target',
+                    ),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded, color: AppColors.textTertiary),
+                  ),
+                ],
               ),
-              validator: (String? v) => Validators.required(v, field: 'Nama'),
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _target,
-              keyboardType: TextInputType.number,
-              inputFormatters: <TextInputFormatter>[
-                FilteringTextInputFormatter.digitsOnly,
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _goalPresets.map((t) {
+                  final selected = _nameCtrl.text == t;
+                  return ChoiceChip(
+                    label: Text(t),
+                    selected: selected,
+                    onSelected: (_) => setState(() => _nameCtrl.text = t),
+                    selectedColor: AppColors.primarySoft,
+                    labelStyle: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: selected ? AppColors.primary : AppColors.textSecondary,
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: _nameCtrl,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  labelText: 'Mau nabung buat apa?',
+                  hintText: 'Misal: Beli Laptop',
+                  prefixIcon: Icon(Icons.flag_outlined, size: 18),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _targetCtrl,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                style: const TextStyle(fontFeatures: AppTheme.tabularFigures),
+                decoration: const InputDecoration(
+                  labelText: 'Target dana (Rp)',
+                  hintText: '8000000',
+                  prefixIcon: Icon(Icons.savings_outlined, size: 18),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _currentCtrl,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                style: const TextStyle(fontFeatures: AppTheme.tabularFigures),
+                decoration: const InputDecoration(
+                  labelText: 'Sudah terkumpul (Rp)',
+                  hintText: '0',
+                  prefixIcon: Icon(Icons.trending_up_rounded, size: 18),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  FilledButton.tonalIcon(
+                    onPressed: _pickDate,
+                    icon: const Icon(Icons.calendar_today_rounded, size: 16),
+                    label: Text(
+                      _targetDate != null
+                          ? 'Tenggat: ${Format.date(_targetDate!)}'
+                          : 'Pilih tenggat (opsional)',
+                    ),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                    ),
+                  ),
+                  if (_targetDate != null)
+                    IconButton(
+                      onPressed: () => setState(() => _targetDate = null),
+                      icon: const Icon(Icons.clear_rounded, size: 18),
+                      tooltip: 'Hapus tenggat',
+                    ),
+                ],
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.expense,
+                  ),
+                ),
               ],
-              decoration: const InputDecoration(
-                labelText: 'Target',
-                hintText: 'Rp8.000.000',
-                prefixIcon: Icon(Icons.savings_outlined),
+              const SizedBox(height: 18),
+              FilledButton(
+                onPressed: _save,
+                child: Text(edit != null ? 'Simpan' : 'Buat Target'),
               ),
-              validator: (String? v) => Validators.amount(v),
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _current,
-              keyboardType: TextInputType.number,
-              inputFormatters: <TextInputFormatter>[
-                FilteringTextInputFormatter.digitsOnly,
-              ],
-              decoration: const InputDecoration(
-                labelText: 'Sudah terkumpul',
-                hintText: 'Rp0',
-                prefixIcon: Icon(Icons.trending_up_rounded),
-              ),
-            ),
-            const SizedBox(height: 14),
-            OutlinedButton.icon(
-              onPressed: () async {
-                final DateTime? picked = await showDatePicker(
-                  context: context,
-                  initialDate: _targetDate ??
-                      DateTime.now().add(const Duration(days: 180)),
-                  firstDate: DateTime.now(),
-                  lastDate: DateTime(2040),
-                  locale: const Locale('id'),
-                );
-                if (picked != null) setState(() => _targetDate = picked);
-              },
-              icon: const Icon(Icons.calendar_today_outlined, size: 18),
-              label: Text(_targetDate == null
-                  ? 'Pilih target tanggal (opsional)'
-                  : 'Tenggat: ${Format.date(_targetDate!)}'),
-              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-            ),
-            const SizedBox(height: 22),
-            FilledButton(
-              onPressed: _busy ? null : _save,
-              child: Text(widget.edit != null ? 'Simpan' : 'Buat target'),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

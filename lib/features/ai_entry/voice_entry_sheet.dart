@@ -1,126 +1,118 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/web_file_helper.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/expressive_shapes.dart';
 import '../../core/widgets/privacy_consent_sheet.dart';
-import '../../data/app_database.dart';
 import '../../data/providers.dart';
 import '../../data/subscription_repository.dart';
 import '../../services/ai/voice_transaction_parser.dart';
 import 'verification_sheet.dart';
 
-Future<void> startVoiceEntryFlow(BuildContext context, WidgetRef ref) async {
-  final User? user = ref.read(currentUserObjectProvider).valueOrNull;
-  if (user == null) return;
+class VoiceEntrySheet extends ConsumerStatefulWidget {
+  const VoiceEntrySheet({super.key});
 
-  final bool consented = await ensurePrivacyConsentAccepted(context, ref, user);
-  if (!consented || !context.mounted) return;
-
-  await showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (BuildContext ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-      child: const _VoiceEntrySheet(),
-    ),
-  );
-}
-
-class _VoiceEntrySheet extends ConsumerStatefulWidget {
-  const _VoiceEntrySheet();
+  static Future<void> startFlow(BuildContext context, WidgetRef ref) async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+    if (!user.privacyConsentAccepted) {
+      final ok = await PrivacyConsentSheet.show(context);
+      if (!ok || !context.mounted) return;
+      ref.read(subscriptionRepoProvider).acceptPrivacyConsent(user.id);
+    }
+    if (!context.mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (_) => const VoiceEntrySheet(),
+    );
+  }
 
   @override
-  ConsumerState<_VoiceEntrySheet> createState() => _VoiceEntrySheetState();
+  ConsumerState<VoiceEntrySheet> createState() => _VoiceEntrySheetState();
 }
 
-class _VoiceEntrySheetState extends ConsumerState<_VoiceEntrySheet> {
-  final TextEditingController _transcriptController = TextEditingController();
+class _VoiceEntrySheetState extends ConsumerState<VoiceEntrySheet> {
+  final _transcriptCtrl = TextEditingController();
   bool _listening = false;
-  bool _busy = false;
   String? _error;
   bool _quotaExhausted = false;
 
   @override
   void dispose() {
-    _transcriptController.dispose();
+    _transcriptCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _listenMic() async {
     if (!WebFileHelper.supportsWebSpeech) {
-      setState(
-        () => _error =
-            'Pengenalan suara browser belum tersedia. Gunakan teks dikte atau contoh kalimat di bawah.',
-      );
+      setState(() {
+        _error =
+            'Mikrofon browser belum bisa dipakai. Ketik langsung atau pilih contoh ucapan di bawah ya.';
+      });
       return;
     }
-
     setState(() {
       _listening = true;
       _error = null;
     });
-    final String? result = await WebFileHelper.listenIndonesianSpeech();
+    final res = await WebFileHelper.listenIndonesianSpeech();
     if (!mounted) return;
-    setState(() {
-      _listening = false;
-      if (result != null && result.trim().isNotEmpty) {
-        _transcriptController.text = result.trim();
-      } else {
+    setState(() => _listening = false);
+    if (res != null && res.trim().isNotEmpty) {
+      setState(() => _transcriptCtrl.text = res.trim());
+    } else {
+      setState(() {
         _error =
-            'Suara belum tertangkap. Silakan coba bicara lagi atau ketik/pilih contoh kalimat.';
-      }
-    });
+            'Suara belum kedengaran. Coba ulangi lagi atau pilih contoh ucapan di bawah.';
+      });
+    }
   }
 
-  Future<void> _extractToVerification() async {
+  void _extract() {
     setState(() {
       _error = null;
       _quotaExhausted = false;
     });
-
-    final String text = _transcriptController.text.trim();
+    final text = _transcriptCtrl.text.trim();
     if (text.isEmpty) {
-      setState(() => _error = 'Ucapkan atau isi kalimat transaksi terlebih dahulu.');
+      setState(() => _error = 'Ngomong atau ketik dulu pengeluarannya ya.');
+      return;
+    }
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    final quota = ref.read(subscriptionRepoProvider).consumeAiQuota(user.id);
+    if (!quota.allowed) {
+      setState(() {
+        _quotaExhausted = true;
+        _error =
+            'Kuota harian (${quota.limit}/hari) sudah habis. Coba gratis 7 hari atau langganan Premium biar lebih leluasa.';
+      });
       return;
     }
 
-    final int? userId = ref.read(currentUserProvider);
-    if (userId == null) return;
+    final draft = VoiceTransactionParser.parse(text);
+    if (draft == null) {
+      setState(() {
+        _error =
+            'Angkanya belum ketangkap. Coba bilang misalnya: "Beli ayam geprek lima belas ribu pakai QRIS".';
+      });
+      return;
+    }
 
-    setState(() => _busy = true);
-    try {
-      final QuotaConsumeResult quota = await ref
-          .read(subscriptionRepositoryProvider)
-          .consumeAiQuota(userId);
-      if (!quota.allowed) {
-        setState(() {
-          _quotaExhausted = true;
-          _error =
-              'Kuota AI harian (${quota.limit}/hari) sudah habis. Aktifkan Uji Coba 7 Hari atau upgrade Premium.';
-        });
-        return;
-      }
-
-      final ParsedVoiceDraft? draft = VoiceTransactionParser.parse(text);
-      if (draft == null) {
-        setState(
-          () => _error =
-              'Nominal tidak dikenali. Contoh: "Beli ayam geprek lima belas ribu pakai QRIS".',
-        );
-        return;
-      }
-
-      // Enforce zero-audio retention policy: clear buffer immediately after extraction.
-      _transcriptController.clear();
-      if (!mounted) return;
-      final NavigatorState nav = Navigator.of(context);
-      nav.pop();
-      await showVerificationSheet(
-        nav.context,
+    // Zero-audio retention: clear transcript buffer immediately.
+    _transcriptCtrl.clear();
+    Navigator.of(context).pop();
+    VerificationSheet.show(
+      context,
+      VerificationDraft(
         sourceLabel: 'Catat Suara',
         initialType: draft.type,
         initialAmount: draft.amount,
@@ -129,216 +121,224 @@ class _VoiceEntrySheetState extends ConsumerState<_VoiceEntrySheet> {
         suggestedCategoryKeyword: draft.suggestedCategoryKeyword,
         suggestedAccountKeyword: draft.suggestedAccountKeyword,
         helperNote:
-            'Audio tidak disimpan di perangkat/server. Periksa nominal sebelum menekan Simpan. Kuota AI tersisa: ${quota.remaining}/${quota.limit}.',
-      );
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+            'Suaramu nggak pernah disimpan. Cek lagi angkanya sebelum simpan ya. Sisa kuota hari ini: ${quota.remaining}/${quota.limit}.',
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final User? user = ref.watch(currentUserObjectProvider).valueOrNull;
-    final int limit = user == null
-        ? SubscriptionRepository.freeDailyAiQuota
-        : SubscriptionRepository.dailyQuotaLimit(user);
-    final int remaining = user == null
-        ? 0
-        : SubscriptionRepository.remainingQuotaToday(user);
-    final bool isPremium =
-        user != null && SubscriptionRepository.hasPremiumAccess(user);
+    final user = ref.watch(currentUserProvider);
+    final limit = user != null
+        ? SubscriptionRepository.dailyQuotaLimit(user)
+        : kFreeDailyAiQuota;
+    final remaining =
+        user != null ? SubscriptionRepository.remainingQuotaToday(user) : 0;
+    final isPremium =
+        user != null ? SubscriptionRepository.hasPremiumAccess(user) : false;
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.92,
-      ),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Center(
-              child: Container(
-                width: 44,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 14),
-                decoration: BoxDecoration(
-                  color: AppColors.border,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Catat Suara',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 2),
-                      const Text(
-                        'Ucapkan pengeluaran → Ekstraksi AI → Layar Verifikasi',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                StatusBadge(
-                  label: 'Kuota AI $remaining/$limit',
-                  color: remaining > 0 ? AppColors.primary : AppColors.risk,
-                  softColor:
-                      remaining > 0 ? AppColors.primarySoft : AppColors.riskSoft,
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            AppCard(
-              color: _listening ? AppColors.primarySoft : AppColors.background,
-              borderColor:
-                  _listening ? AppColors.primary : AppColors.border,
-              child: Row(
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          14,
+          20,
+          20 + MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SheetHandle(),
+              const SizedBox(height: 12),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: _listening ? AppColors.risk : AppColors.primary,
-                      shape: BoxShape.circle,
-                    ),
-                    child: IconButton(
-                      onPressed: _listening ? null : _listenMic,
-                      icon: Icon(
-                        _listening ? Icons.graphic_eq : Icons.mic_none_rounded,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
+                  const Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          _listening
-                              ? 'Mendengarkan (Bahasa Indonesia)...'
-                              : WebFileHelper.supportsWebSpeech
-                                  ? 'Ketuk mikrofon untuk mulai merekam'
-                                  : 'Dikte teks suara manual / contoh cepat',
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
+                          'Catat Pakai Suara',
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary,
+                            letterSpacing: -0.3,
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        const Text(
-                          'Kebijakan tanpa simpan audio: rekaman tidak pernah disimpan.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textSecondary,
-                          ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Ngomong aja belinya apa, nanti langsung jadi draf catatan',
+                          style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                         ),
                       ],
                     ),
                   ),
+                  const SizedBox(width: 8),
+                  StatusBadge(
+                    label: 'Kuota $remaining/$limit',
+                    color: remaining > 0 ? AppColors.primary : AppColors.risk,
+                    softColor: remaining > 0 ? AppColors.primarySoft : AppColors.riskSoft,
+                  ),
                 ],
               ),
-            ),
-            const SizedBox(height: 14),
-            const Text(
-              'Contoh ucapan cepat:',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                ActionChip(
-                  label: const Text('Ayam geprek 15rb QRIS'),
-                  onPressed: () => setState(() {
-                    _transcriptController.text =
-                        'Beli ayam geprek lima belas ribu pakai QRIS';
-                    _error = null;
-                  }),
-                ),
-                ActionChip(
-                  label: const Text('Kopi susu 25rb DANA'),
-                  onPressed: () => setState(() {
-                    _transcriptController.text =
-                        'Beli kopi susu dua puluh lima ribu via DANA';
-                    _error = null;
-                  }),
-                ),
-                ActionChip(
-                  label: const Text('Kiriman ortu 1,5jt BCA'),
-                  onPressed: () => setState(() {
-                    _transcriptController.text =
-                        'Terima kiriman orang tua satu juta lima ratus ribu ke BCA';
-                    _error = null;
-                  }),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _transcriptController,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Transkrip Suara',
-                hintText: 'Contoh: Beli ayam geprek lima belas ribu pakai QRIS',
-              ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               AppCard(
-                color: AppColors.riskSoft,
-                borderColor: AppColors.risk.withValues(alpha: 0.35),
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(14),
+                backgroundColor: _listening ? AppColors.primarySoft : AppColors.surfaceContainerLow,
+                borderColor: _listening ? AppColors.primary : null,
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      _error!,
-                      style: const TextStyle(
-                        color: AppColors.risk,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    Row(
+                      children: [
+                        GestureDetector(
+                          onTap: _listening ? null : _listenMic,
+                          child: _listening
+                              ? const ExpressiveLoadingIndicator(
+                                  size: 46,
+                                  color: AppColors.risk,
+                                )
+                              : Container(
+                                  width: 48,
+                                  height: 48,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primary,
+                                    borderRadius: BorderRadius.circular(18),
+                                  ),
+                                  child: const Icon(
+                                    Icons.mic_rounded,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _listening
+                                    ? 'Lagi mendengarkan suaramu...'
+                                    : WebFileHelper.supportsWebSpeech
+                                        ? 'Ketuk tombol mikrofon buat mulai'
+                                        : 'Ketik atau pilih contoh ucapan di bawah',
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              const Text(
+                                'Tenang, suaramu nggak pernah disimpan.',
+                                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    if (_quotaExhausted && !isPremium) ...[
-                      const SizedBox(height: 8),
-                      TextButton(
-                        onPressed: () {
-                          Navigator.of(context).pop();
-                          context.push('/subscription');
-                        },
-                        child: const Text('Aktifkan Uji Coba 7 Hari / Premium'),
+                    if (_listening) ...[
+                      const SizedBox(height: 12),
+                      const ExpressiveWavyProgress(
+                        value: null,
+                        color: AppColors.primary,
+                        trackColor: Colors.white,
+                        height: 12,
                       ),
                     ],
                   ],
                 ),
               ),
-            ],
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: _busy ? null : _extractToVerification,
-              icon: const Icon(Icons.auto_fix_high_rounded),
-              label: Text(
-                _busy ? 'Mengekstrak...' : 'Ekstrak ke Layar Verifikasi',
+              const SizedBox(height: 14),
+              const Text(
+                'Atau coba contoh ucapan:',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textSecondary,
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ActionChip(
+                    label: const Text('Ayam geprek 15rb QRIS'),
+                    onPressed: () => setState(() {
+                      _transcriptCtrl.text = 'Beli ayam geprek lima belas ribu pakai QRIS';
+                      _error = null;
+                    }),
+                  ),
+                  ActionChip(
+                    label: const Text('Kopi susu 25rb DANA'),
+                    onPressed: () => setState(() {
+                      _transcriptCtrl.text = 'Beli kopi susu dua puluh lima ribu via DANA';
+                      _error = null;
+                    }),
+                  ),
+                  ActionChip(
+                    label: const Text('Kiriman ortu 1,5jt BCA'),
+                    onPressed: () => setState(() {
+                      _transcriptCtrl.text =
+                          'Terima kiriman orang tua satu juta lima ratus ribu ke BCA';
+                      _error = null;
+                    }),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: _transcriptCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Hasil ucapan',
+                  hintText: 'Contoh: Beli ayam geprek lima belas ribu pakai QRIS',
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                AppCard(
+                  padding: const EdgeInsets.all(14),
+                  backgroundColor: AppColors.riskSoft,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _error!,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.expense,
+                        ),
+                      ),
+                      if (_quotaExhausted && !isPremium) ...[
+                        const SizedBox(height: 6),
+                        TextButton(
+                          onPressed: () {
+                            Navigator.of(context).pop();
+                            context.push('/subscription');
+                          },
+                          style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                          child: const Text('Coba Gratis 7 Hari / Premium'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: _extract,
+                icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                label: const Text('Ubah Jadi Transaksi'),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -1,6 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import '../core/utils/format.dart';
+import '../services/firebase/firebase_sync_service.dart';
 import 'app_database.dart';
 import 'auth_repository.dart';
 import 'budget_repository.dart';
@@ -8,136 +9,195 @@ import 'finance_repository.dart';
 import 'profile_repository.dart';
 import 'subscription_repository.dart';
 
-class CurrentUserNotifier extends StateNotifier<int?> {
-  CurrentUserNotifier() : super(null);
+final _dbRevisionProvider = ChangeNotifierProvider<ValueNotifier<int>>((ref) {
+  final notifier = ValueNotifier<int>(0);
+  void onChanged() => notifier.value++;
+  AppDatabase.instance.addListener(onChanged);
+  ref.onDispose(() => AppDatabase.instance.removeListener(onChanged));
+  return notifier;
+});
 
-  void setId(int? id) {
-    state = id;
+final appDatabaseProvider = Provider<AppDatabase>((ref) {
+  return AppDatabase.instance;
+});
+
+final authRepoProvider = Provider<AuthRepository>((ref) {
+  return AuthRepository(ref.watch(appDatabaseProvider));
+});
+
+final profileRepoProvider = Provider<ProfileRepository>((ref) {
+  return ProfileRepository(ref.watch(appDatabaseProvider));
+});
+
+final financeRepoProvider = Provider<FinanceRepository>((ref) {
+  return FinanceRepository(ref.watch(appDatabaseProvider));
+});
+
+final budgetRepoProvider = Provider<BudgetRepository>((ref) {
+  return BudgetRepository(ref.watch(appDatabaseProvider));
+});
+
+final subscriptionRepoProvider = Provider<SubscriptionRepository>((ref) {
+  return SubscriptionRepository(ref.watch(appDatabaseProvider));
+});
+
+final firebaseSyncProvider = StateNotifierProvider<FirebaseSyncService, CloudSyncState>((ref) {
+  return FirebaseSyncService(ref);
+});
+
+final currentUserIdProvider = StateProvider<int?>((ref) => null);
+
+final currentUserProvider = Provider<AppUser?>((ref) {
+  ref.watch(_dbRevisionProvider);
+  final db = ref.watch(appDatabaseProvider);
+  final userId = ref.watch(currentUserIdProvider);
+  if (userId == null) return null;
+  for (final u in db.users) {
+    if (u.id == userId) return u;
   }
-}
-
-final StateNotifierProvider<CurrentUserNotifier, int?> currentUserProvider =
-    StateNotifierProvider<CurrentUserNotifier, int?>(
-  (Ref ref) => CurrentUserNotifier(),
-);
-
-final Provider<AppDatabase> appDatabaseProvider = Provider<AppDatabase>(
-  (Ref ref) => AppDatabase(),
-);
-
-final Provider<AuthRepository> authRepositoryProvider = Provider<AuthRepository>(
-  (Ref ref) => AuthRepository(ref.watch(appDatabaseProvider)),
-);
-
-final Provider<ProfileRepository> profileRepositoryProvider =
-    Provider<ProfileRepository>(
-  (Ref ref) => ProfileRepository(ref.watch(appDatabaseProvider)),
-);
-
-final Provider<FinanceRepository> financeRepositoryProvider =
-    Provider<FinanceRepository>(
-  (Ref ref) => FinanceRepository(ref.watch(appDatabaseProvider)),
-);
-
-final Provider<BudgetRepository> budgetRepositoryProvider =
-    Provider<BudgetRepository>(
-  (Ref ref) => BudgetRepository(ref.watch(appDatabaseProvider)),
-);
-
-final Provider<SubscriptionRepository> subscriptionRepositoryProvider =
-    Provider<SubscriptionRepository>(
-  (Ref ref) => SubscriptionRepository(ref.watch(appDatabaseProvider)),
-);
-
-final StreamProvider<User?> currentUserObjectProvider = StreamProvider<User?>((
-  Ref ref,
-) {
-  final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) return Stream<User?>.value(null);
-  return ref.watch(profileRepositoryProvider).watchUser(userId);
+  return null;
 });
 
-final StreamProvider<List<Account>> accountsProvider =
-    StreamProvider<List<Account>>((Ref ref) {
-  final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) return Stream<List<Account>>.value(const <Account>[]);
-  return ref.watch(financeRepositoryProvider).watchAccounts(userId);
+final accountsProvider = Provider<List<AccountModel>>((ref) {
+  ref.watch(_dbRevisionProvider);
+  final db = ref.watch(appDatabaseProvider);
+  final userId = ref.watch(currentUserIdProvider);
+  if (userId == null) return const [];
+  return db.accounts.where((a) => a.userId == userId).toList()
+    ..sort((a, b) => a.id.compareTo(b.id));
 });
 
-final StreamProvider<List<AccountWithBalance>> accountsWithBalanceProvider =
-    StreamProvider<List<AccountWithBalance>>((Ref ref) {
-  final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) {
-    return Stream<List<AccountWithBalance>>.value(
-      const <AccountWithBalance>[],
+final accountsWithBalanceProvider = Provider<List<AccountWithBalance>>((ref) {
+  ref.watch(_dbRevisionProvider);
+  final repo = ref.watch(financeRepoProvider);
+  final userId = ref.watch(currentUserIdProvider);
+  if (userId == null) return const [];
+  return repo.getAccountsWithBalance(userId);
+});
+
+final categoriesProvider = Provider<List<CategoryModel>>((ref) {
+  ref.watch(_dbRevisionProvider);
+  final db = ref.watch(appDatabaseProvider);
+  final userId = ref.watch(currentUserIdProvider);
+  if (userId == null) return const [];
+  return db.categories.where((c) => c.userId == userId).toList()
+    ..sort((a, b) => a.id.compareTo(b.id));
+});
+
+final expenseCategoriesProvider = Provider<List<CategoryModel>>((ref) {
+  return ref.watch(categoriesProvider).where((c) => c.type == CategoryType.expense).toList();
+});
+
+final monthBudgetsProvider = Provider<List<BudgetModel>>((ref) {
+  ref.watch(_dbRevisionProvider);
+  final db = ref.watch(appDatabaseProvider);
+  final userId = ref.watch(currentUserIdProvider);
+  if (userId == null) return const [];
+  final mk = Month.key(DateTime.now());
+  return db.budgets
+      .where((b) => b.userId == userId && b.monthKey == mk)
+      .toList()
+    ..sort((a, b) => a.categoryId.compareTo(b.categoryId));
+});
+
+final goalsProvider = Provider<List<SavingsGoalModel>>((ref) {
+  ref.watch(_dbRevisionProvider);
+  final db = ref.watch(appDatabaseProvider);
+  final userId = ref.watch(currentUserIdProvider);
+  if (userId == null) return const [];
+  return db.savingsGoals.where((g) => g.userId == userId).toList()
+    ..sort((a, b) => a.id.compareTo(b.id));
+});
+
+final transactionsProvider = Provider<List<TransactionModel>>((ref) {
+  ref.watch(_dbRevisionProvider);
+  final db = ref.watch(appDatabaseProvider);
+  final userId = ref.watch(currentUserIdProvider);
+  if (userId == null) return const [];
+  return db.transactions.where((t) => t.userId == userId).toList()
+    ..sort((a, b) {
+      final dt = b.transactionDate.compareTo(a.transactionDate);
+      return dt != 0 ? dt : b.id.compareTo(a.id);
+    });
+});
+
+final allSubmissionsProvider = Provider<List<PaymentSubmissionModel>>((ref) {
+  final cloud = ref.watch(firebaseSyncProvider);
+  if (cloud.isSignedIn) {
+    return [...cloud.remoteSubmissions]
+      ..sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
+  }
+  ref.watch(_dbRevisionProvider);
+  final db = ref.watch(appDatabaseProvider);
+  return [...db.paymentSubmissions]
+    ..sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
+});
+
+final userSubmissionsProvider = Provider<List<PaymentSubmissionModel>>((ref) {
+  final cloud = ref.watch(firebaseSyncProvider);
+  if (cloud.isSignedIn && cloud.firebaseUser != null) {
+    final uid = cloud.firebaseUser!.uid;
+    return ref
+        .watch(allSubmissionsProvider)
+        .where((s) => s.firebaseUid == uid)
+        .toList();
+  }
+  final userId = ref.watch(currentUserIdProvider);
+  if (userId == null) return const [];
+  return ref.watch(allSubmissionsProvider).where((s) => s.userId == userId).toList();
+});
+
+final verificationLogsProvider = Provider<List<VerificationAuditLogModel>>((ref) {
+  final cloud = ref.watch(firebaseSyncProvider);
+  if (cloud.isSignedIn) {
+    return [...cloud.remoteLogs]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  }
+  ref.watch(_dbRevisionProvider);
+  final db = ref.watch(appDatabaseProvider);
+  return [...db.verificationLogs]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+});
+
+final kpiSummaryProvider = Provider<SubscriptionKpiSummary>((ref) {
+  final cloud = ref.watch(firebaseSyncProvider);
+  if (cloud.isSignedIn && cloud.isFirebaseAdmin) {
+    final users = cloud.remoteUsers;
+    final subs = cloud.remoteSubmissions;
+    var freeUsers = 0;
+    var trialUsers = 0;
+    var trialEverUsedCount = 0;
+    var premiumUsers = 0;
+    for (final u in users) {
+      if (u.trialUsed) trialEverUsedCount++;
+      final tier = SubscriptionRepository.effectiveTier(u);
+      if (tier == SubscriptionTier.premium) {
+        premiumUsers++;
+      } else if (tier == SubscriptionTier.trial) {
+        trialUsers++;
+      } else {
+        freeUsers++;
+      }
+    }
+    final pendingSubmissions =
+        subs.where((s) => s.status == PaymentStatus.pending.code).length;
+    final approvedSubmissions =
+        subs.where((s) => s.status == PaymentStatus.approved.code).length;
+    final rejectedSubmissions =
+        subs.where((s) => s.status == PaymentStatus.rejected.code).length;
+    final conversion =
+        trialEverUsedCount == 0 ? 0.0 : (premiumUsers / trialEverUsedCount) * 100;
+
+    return SubscriptionKpiSummary(
+      totalUsers: users.length,
+      freeUsers: freeUsers,
+      trialUsers: trialUsers,
+      trialEverUsedCount: trialEverUsedCount,
+      premiumUsers: premiumUsers,
+      pendingSubmissions: pendingSubmissions,
+      approvedSubmissions: approvedSubmissions,
+      rejectedSubmissions: rejectedSubmissions,
+      trialToPremiumConversionPercent: conversion,
     );
   }
-  return ref.watch(financeRepositoryProvider).watchAccountsWithBalance(userId);
-});
-
-final StreamProvider<int> totalBalanceProvider = StreamProvider<int>((Ref ref) {
-  final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) return Stream<int>.value(0);
-  return ref.watch(financeRepositoryProvider).watchTotalBalance(userId);
-});
-
-final StreamProvider<List<Category>> categoriesProvider =
-    StreamProvider<List<Category>>((Ref ref) {
-  final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) return Stream<List<Category>>.value(const <Category>[]);
-  return ref.watch(financeRepositoryProvider).watchCategories(userId);
-});
-
-final Provider<List<Category>> expenseCategoriesProvider =
-    Provider<List<Category>>((Ref ref) {
-  final List<Category> all =
-      ref.watch(categoriesProvider).valueOrNull ?? const <Category>[];
-  return all
-      .where((Category c) => c.type == CategoryType.expense.value)
-      .toList();
-});
-
-final StreamProvider<List<Budget>> monthBudgetsProvider =
-    StreamProvider<List<Budget>>((Ref ref) {
-  final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) return Stream<List<Budget>>.value(const <Budget>[]);
-  final int monthKey = Month.key(DateTime.now());
-  return ref
-      .watch(budgetRepositoryProvider)
-      .watchMonthBudgets(userId, monthKey);
-});
-
-final StreamProvider<List<SavingsGoal>> goalsProvider =
-    StreamProvider<List<SavingsGoal>>((Ref ref) {
-  final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) {
-    return Stream<List<SavingsGoal>>.value(const <SavingsGoal>[]);
-  }
-  return ref.watch(financeRepositoryProvider).watchGoals(userId);
-});
-
-final StreamProvider<List<PaymentSubmission>> allPaymentSubmissionsProvider =
-    StreamProvider<List<PaymentSubmission>>((Ref ref) {
-  return ref.watch(subscriptionRepositoryProvider).watchAllSubmissions();
-});
-
-final StreamProvider<List<PaymentSubmission>> userPaymentSubmissionsProvider =
-    StreamProvider<List<PaymentSubmission>>((Ref ref) {
-  final int? userId = ref.watch(currentUserProvider);
-  if (userId == null) {
-    return Stream<List<PaymentSubmission>>.value(const <PaymentSubmission>[]);
-  }
-  return ref
-      .watch(subscriptionRepositoryProvider)
-      .watchUserSubmissions(userId);
-});
-
-final StreamProvider<List<VerificationAuditLog>> verificationLogsProvider =
-    StreamProvider<List<VerificationAuditLog>>((Ref ref) {
-  return ref.watch(subscriptionRepositoryProvider).watchVerificationLogs();
-});
-
-final StreamProvider<SubscriptionKpiSummary> subscriptionKpiProvider =
-    StreamProvider<SubscriptionKpiSummary>((Ref ref) {
-  return ref.watch(subscriptionRepositoryProvider).watchKpiSummary();
+  ref.watch(_dbRevisionProvider);
+  return ref.watch(subscriptionRepoProvider).computeKpiSummary();
 });

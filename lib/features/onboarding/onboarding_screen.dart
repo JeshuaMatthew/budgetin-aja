@@ -2,37 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/expressive_shapes.dart';
 import '../../data/app_database.dart';
 import '../../data/budget_repository.dart';
 import '../../data/providers.dart';
-
-const List<String> _kStatusOptions = <String>[
-  'Mahasiswa',
-  'Mahasiswa + kerja',
-  'Mahasiswa + freelance',
-];
-
-const List<String> _kMoneySources = <String>[
-  'Orang tua',
-  'Beasiswa',
-  'Freelance',
-  'Part-time',
-  'Bisnis',
-  'Lainnya',
-];
-
-const List<String> _kFinancialGoals = <String>[
-  'Mengontrol pengeluaran',
-  'Menabung',
-  'Menghindari kehabisan uang',
-  'Mengatur uang bulanan',
-  'Membayar kebutuhan kuliah',
-];
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -42,81 +20,108 @@ class OnboardingScreen extends ConsumerStatefulWidget {
 }
 
 class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
+  static const List<String> _statuses = [
+    'Mahasiswa',
+    'Mahasiswa + kerja',
+    'Mahasiswa + freelance',
+  ];
+  static const List<String> _moneySources = [
+    'Orang tua',
+    'Beasiswa',
+    'Part-time',
+    'Freelance',
+  ];
+  static const List<String> _financialGoals = [
+    'Mengatur uang bulanan',
+    'Mengontrol pengeluaran',
+    'Menabung',
+    'Melihat arus kas',
+  ];
+  static const List<int> _incomePresets = [
+    1000000,
+    1500000,
+    2000000,
+    3000000,
+    5000000,
+  ];
+
   int _step = 0;
-  String _status = _kStatusOptions.first;
-  final TextEditingController _incomeCtrl = TextEditingController();
-  final Set<String> _sources = <String>{'Orang tua'};
-  final Set<String> _goals = <String>{'Mengontrol pengeluaran'};
+  String _status = 'Mahasiswa';
+  final _incomeCtrl = TextEditingController(text: '2000000');
+  final Set<String> _sources = {'Orang tua'};
+  final Set<String> _goals = {'Mengontrol pengeluaran'};
 
-  bool _addExtraWallet = false;
-  final TextEditingController _walletNameCtrl =
-      TextEditingController(text: 'DANA');
-  final TextEditingController _walletBalanceCtrl = TextEditingController();
-  AccountType _walletType = AccountType.eWallet;
-
-  bool _busy = false;
-  String? _error;
+  bool _addAccount = true;
+  final _accountNameCtrl = TextEditingController(text: 'BCA');
+  AccountType _accountType = AccountType.bank;
+  final _openingBalanceCtrl = TextEditingController(text: '500000');
 
   @override
   void dispose() {
     _incomeCtrl.dispose();
-    _walletNameCtrl.dispose();
-    _walletBalanceCtrl.dispose();
+    _accountNameCtrl.dispose();
+    _openingBalanceCtrl.dispose();
     super.dispose();
   }
 
-  void _next() {
-    setState(() => _error = null);
-    if (_step == 1) {
-      final int? income = Validators.parseInt(_incomeCtrl.text);
-      if (income == null || income <= 0) {
-        setState(() => _error = 'Isi estimasi pemasukan bulananmu.');
-        return;
+  int get _income => Validators.parseAmountInt(_incomeCtrl.text) ?? 0;
+
+  void _toggleSet(Set<String> target, String value) {
+    setState(() {
+      if (target.contains(value)) {
+        target.remove(value);
+      } else {
+        target.add(value);
       }
+    });
+  }
+
+  void _finish() {
+    final userId = ref.read(currentUserIdProvider);
+    if (userId == null) return;
+
+    final validIncome = _income > 0 ? _income : 1500000;
+    ref.read(profileRepoProvider).saveOnboarding(
+          userId,
+          status: _status,
+          monthlyIncome: validIncome,
+          moneySources: _sources.toList(),
+          financialGoals: _goals.toList(),
+        );
+
+    if (_addAccount && _accountNameCtrl.text.trim().isNotEmpty) {
+      final opening = Validators.parseAmountInt(_openingBalanceCtrl.text) ?? 0;
+      ref.read(financeRepoProvider).addAccount(
+            userId,
+            name: _accountNameCtrl.text.trim(),
+            type: _accountType,
+            openingBalance: opening,
+          );
     }
-    if (_step == 2 && _sources.isEmpty) {
-      setState(() => _error = 'Pilih minimal 1 sumber uang.');
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Profilmu beres! Yuk mulai atur keuangan.')),
+    );
+    context.go('/home');
+  }
+
+  void _next() {
+    if (_step == 2 && _income <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Isi dulu perkiraan pemasukan bulananmu ya.')),
+      );
       return;
     }
-    if (_step < 3) {
-      setState(() => _step++);
+    if (_step < 4) {
+      setState(() => _step += 1);
     } else {
       _finish();
     }
   }
 
-  Future<void> _finish() async {
-    final int? userId = ref.read(currentUserProvider);
-    if (userId == null) return;
-    setState(() => _busy = true);
-    try {
-      final int income = Validators.parseInt(_incomeCtrl.text) ?? 0;
-      await ref.read(profileRepositoryProvider).saveOnboarding(
-            userId,
-            status: _status,
-            monthlyIncome: income,
-            moneySources: _sources.toList(),
-            financialGoals: _goals.toList(),
-          );
-      if (_addExtraWallet && _walletNameCtrl.text.trim().isNotEmpty) {
-        await ref.read(financeRepositoryProvider).addAccount(
-              userId,
-              name: _walletNameCtrl.text.trim(),
-              type: _walletType,
-              openingBalance:
-                  Validators.parseInt(_walletBalanceCtrl.text) ?? 0,
-            );
-      }
-      if (!mounted) return;
-      context.go('/home');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final int income = Validators.parseInt(_incomeCtrl.text) ?? 0;
+    final recs = BudgetRepository.recommend(_income > 0 ? _income : 1500000);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -124,313 +129,490 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 540),
-            child: ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
-                Row(
-                  children: [
-                    if (_step > 0)
-                      IconButton(
-                        onPressed: () => setState(() => _step--),
-                        icon: const Icon(Icons.arrow_back),
-                      )
-                    else
-                      const SizedBox(width: 48),
-                    Expanded(
-                      child: LabeledProgress(
-                        percent: ((_step + 1) / 4) * 100,
-                        color: AppColors.primary,
-                        height: 8,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      '${_step + 1} / 4',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                if (_step == 0) ...[
-                  Text(
-                    'Apa aktivitasmu saat ini?',
-                    style: Theme.of(context).textTheme.headlineMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Kami akan menyesuaikan rekomendasi budget dengan kesibukanmu.',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 20),
-                  for (final String opt in _kStatusOptions)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: AppCard(
-                        borderColor: _status == opt
-                            ? AppColors.primary
-                            : AppColors.border,
-                        color: _status == opt
-                            ? AppColors.primarySoft
-                            : AppColors.surface,
-                        onTap: () => setState(() => _status = opt),
-                        child: Row(
-                          children: [
-                            Icon(
-                              _status == opt
-                                  ? Icons.check_circle_rounded
-                                  : Icons.circle_outlined,
-                              color: _status == opt
-                                  ? AppColors.primary
-                                  : AppColors.textTertiary,
-                            ),
-                            const SizedBox(width: 12),
-                            Text(
-                              opt,
-                              style: const TextStyle(
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ] else if (_step == 1) ...[
-                  Text(
-                    'Berapa pemasukan bulananmu?',
-                    style: Theme.of(context).textTheme.headlineMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Masukkan total uang saku, gaji, atau pemasukan rutin per bulan.',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 20),
-                  TextFormField(
-                    controller: _incomeCtrl,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: <TextInputFormatter>[
-                      FilteringTextInputFormatter.digitsOnly,
-                    ],
-                    onChanged: (_) => setState(() {}),
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: 'Estimasi pemasukan bulanan',
-                      prefixText: 'Rp ',
-                      hintText: '2000000',
-                      prefixIcon: Icon(Icons.payments_outlined),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
                     children: [
-                      for (final int preset in <int>[
-                        1000000,
-                        1500000,
-                        2000000,
-                        3000000,
-                        5000000,
-                      ])
-                        ActionChip(
-                          label: Text(Format.rupiah(preset)),
-                          onPressed: () => setState(() {
-                            _incomeCtrl.text = '$preset';
-                          }),
+                      if (_step > 0)
+                        IconButton(
+                          onPressed: () => setState(() => _step = (_step - 1).clamp(0, 4)),
+                          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
+                          tooltip: 'Kembali',
                         ),
+                      Expanded(
+                        child: Text(
+                          _step == 0 ? 'Halo, Selamat Datang!' : 'Siapkan Profilmu',
+                          style: const TextStyle(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '${_step + 1} / 5',
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primary,
+                          fontFeatures: AppTheme.tabularFigures,
+                        ),
+                      ),
                     ],
-                  ),
-                ] else if (_step == 2) ...[
-                  Text(
-                    'Sumber dana & targetmu',
-                    style: Theme.of(context).textTheme.headlineMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Pilih sumber pemasukan dan tujuan keuangan utamamu.',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 18),
-                  Text(
-                    'Sumber uang',
-                    style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final String s in _kMoneySources)
-                        FilterChip(
-                          label: Text(s),
-                          selected: _sources.contains(s),
-                          onSelected: (bool sel) => setState(() {
-                            if (sel) {
-                              _sources.add(s);
-                            } else {
-                              _sources.remove(s);
-                            }
-                          }),
-                        ),
-                    ],
+                  ExpressiveWavyProgress(
+                    value: (_step + 1) / 5,
+                    color: AppColors.primary,
+                    height: 14,
                   ),
-                  const SizedBox(height: 20),
-                  Text(
-                    'Target keuangan',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final String g in _kFinancialGoals)
-                        FilterChip(
-                          label: Text(g),
-                          selected: _goals.contains(g),
-                          onSelected: (bool sel) => setState(() {
-                            if (sel) {
-                              _goals.add(g);
-                            } else {
-                              _goals.remove(g);
-                            }
-                          }),
-                        ),
-                    ],
-                  ),
-                ] else ...[
-                  Text(
-                    'Siapkan dompet & budget',
-                    style: Theme.of(context).textTheme.headlineMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Akun Tunai sudah dibuat otomatis. Kamu bisa menambahkan e-wallet atau rekening sekarang.',
-                    style: Theme.of(context).textTheme.bodyMedium,
+                  const SizedBox(height: 24),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: _buildStepBody(recs),
+                    ),
                   ),
                   const SizedBox(height: 16),
-                  AppCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SwitchListTile.adaptive(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text(
-                            'Tambah rekening / e-wallet awal',
-                            style: TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          value: _addExtraWallet,
-                          onChanged: (bool v) =>
-                              setState(() => _addExtraWallet = v),
-                        ),
-                        if (_addExtraWallet) ...[
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: _walletNameCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Nama akun',
-                              hintText: 'DANA / BCA / GoPay',
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: _walletBalanceCtrl,
-                            keyboardType: TextInputType.number,
-                            inputFormatters: <TextInputFormatter>[
-                              FilteringTextInputFormatter.digitsOnly,
-                            ],
-                            decoration: const InputDecoration(
-                              labelText: 'Saldo saat ini',
-                              prefixText: 'Rp ',
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Wrap(
-                            spacing: 8,
-                            children: [
-                              for (final AccountType t in AccountType.values)
-                                ChoiceChip(
-                                  label: Text(t.label),
-                                  selected: _walletType == t,
-                                  onSelected: (_) =>
-                                      setState(() => _walletType = t),
-                                ),
-                            ],
-                          ),
-                        ],
-                      ],
-                    ),
+                  ElevatedButton(
+                    onPressed: _next,
+                    child: Text(_step < 4 ? 'Lanjut' : 'Mulai Pakai Budgetin Aja'),
                   ),
-                  if (income > 0) ...[
-                    const SizedBox(height: 14),
-                    AppCard(
-                      color: AppColors.primarySoft,
-                      borderColor: Colors.transparent,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(
-                                Icons.auto_awesome_outlined,
-                                size: 18,
-                                color: AppColors.primary,
-                              ),
-                              SizedBox(width: 8),
-                              Text(
-                                'Rekomendasi pembagian budget',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 15,
-                                ),
-                              ),
-                            ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStepBody(List<BudgetRecommendation> recs) {
+    switch (_step) {
+      case 0:
+        return const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Atur uang kuliah tanpa ribet',
+              style: TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
+                letterSpacing: -0.85,
+                height: 1.12,
+              ),
+            ),
+            SizedBox(height: 8),
+            Text(
+              'Kenalan sebentar sama cara kerja Budgetin Aja sebelum masuk ke beranda.',
+              style: TextStyle(fontSize: 14.5, color: AppColors.textSecondary, height: 1.45),
+            ),
+            SizedBox(height: 20),
+            _IntroFeatureCard(
+              icon: Icons.camera_alt_outlined,
+              iconColor: AppColors.primary,
+              iconBg: AppColors.primarySoft,
+              title: '1. Foto Struk Belanja',
+              body:
+                  'Foto struk belanjamu langsung dari HP. Fotonya tetap aman di HP-mu, lalu rincian belanjanya otomatis disusun biar tinggal kamu cek.',
+            ),
+            SizedBox(height: 12),
+            _IntroFeatureCard(
+              icon: Icons.mic_none_outlined,
+              iconColor: AppColors.income,
+              iconBg: AppColors.incomeSoft,
+              title: '2. Catat Pakai Suara',
+              body:
+                  'Lagi buru-buru? Tinggal bilang aja, misalnya "Beli ayam geprek 15 ribu pakai QRIS", langsung jadi draf catatan. Suaramu nggak pernah disimpan.',
+            ),
+            SizedBox(height: 12),
+            _IntroFeatureCard(
+              icon: Icons.shield_outlined,
+              iconColor: AppColors.warning,
+              iconBg: AppColors.warningSoft,
+              title: '3. Data Aman di HP atau Cloud',
+              body:
+                  'Untuk akun Gratis, catatanmu tersimpan rapi di HP ini. Kalau pakai Coba Gratis 7 Hari atau Premium, datamu ikut tersinkron aman ke cloud.',
+            ),
+          ],
+        );
+
+      case 1:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Lagi sibuk apa sekarang?',
+              style: TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
+                letterSpacing: -0.5,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Biar Budgetin Aja bisa menyesuaikan saran keuangan harianmu.',
+              style: TextStyle(fontSize: 14.5, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 20),
+            for (final s in _statuses) ...[
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: AppCard(
+                  backgroundColor: _status == s ? AppColors.primarySoft : AppColors.surface,
+                  borderColor: _status == s ? AppColors.primary : null,
+                  radius: 20,
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+                  onTap: () => setState(() => _status = s),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          s,
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: _status == s ? FontWeight.w800 : FontWeight.w600,
+                            color: _status == s ? AppColors.onPrimaryContainer : AppColors.textPrimary,
                           ),
-                          const SizedBox(height: 10),
-                          for (final r in BudgetRepository.recommend(income))
-                            KeyValueRow(
-                              label: r.label,
-                              value: Format.rupiah(r.amount),
-                            ),
-                        ],
+                        ),
                       ),
+                      Icon(
+                        _status == s ? Icons.check_circle_rounded : Icons.radio_button_off,
+                        color: _status == s ? AppColors.primary : AppColors.textTertiary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        );
+
+      case 2:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Pemasukan per bulan berapa?',
+              style: TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
+                letterSpacing: -0.5,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Gabungin aja uang saku, beasiswa, atau hasil kerja sampingan rata-rata tiap bulan.',
+              style: TextStyle(fontSize: 14.5, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 20),
+            TextField(
+              controller: _incomeCtrl,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              onChanged: (_) => setState(() {}),
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
+                fontFeatures: AppTheme.tabularFigures,
+              ),
+              decoration: const InputDecoration(
+                labelText: 'Pemasukan per bulan',
+                prefixText: 'Rp ',
+                hintText: '2000000',
+              ),
+            ),
+            if (_income > 0) ...[
+              const SizedBox(height: 8),
+              Text(
+                '${Format.rupiah(_income)} / bulan',
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primary,
+                  fontFeatures: AppTheme.tabularFigures,
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _incomePresets.map((preset) {
+                final selected = _income == preset;
+                return ChoiceChip(
+                  label: Text(Format.rupiah(preset)),
+                  selected: selected,
+                  onSelected: (_) => setState(() => _incomeCtrl.text = '$preset'),
+                  selectedColor: AppColors.primarySoft,
+                  labelStyle: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: selected ? AppColors.primary : AppColors.textSecondary,
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        );
+
+      case 3:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Sumber uang & targetmu',
+              style: TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
+                letterSpacing: -0.5,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Boleh pilih lebih dari satu, sesuai kondisimu sekarang.',
+              style: TextStyle(fontSize: 14.5, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              'Sumber uang',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _moneySources.map((s) {
+                final selected = _sources.contains(s);
+                return FilterChip(
+                  label: Text(s),
+                  selected: selected,
+                  onSelected: (_) => _toggleSet(_sources, s),
+                  selectedColor: AppColors.primarySoft,
+                  labelStyle: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: selected ? AppColors.primary : AppColors.textSecondary,
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 22),
+            const Text(
+              'Targetmu bulan ini',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _financialGoals.map((g) {
+                final selected = _goals.contains(g);
+                return FilterChip(
+                  label: Text(g),
+                  selected: selected,
+                  onSelected: (_) => _toggleSet(_goals, g),
+                  selectedColor: AppColors.primarySoft,
+                  labelStyle: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: selected ? AppColors.primary : AppColors.textSecondary,
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        );
+
+      default:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Dompet awal & perkiraan budget',
+              style: TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
+                letterSpacing: -0.5,
+              ),
+            ),
+            const SizedBox(height: 18),
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Tambah rekening / e-wallet awal',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    value: _addAccount,
+                    onChanged: (v) => setState(() => _addAccount = v),
+                  ),
+                  if (_addAccount) ...[
+                    const Divider(height: 16),
+                    TextField(
+                      controller: _accountNameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Nama dompet / rekening',
+                        hintText: 'BCA, DANA, GoPay',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<AccountType>(
+                            initialValue: _accountType,
+                            decoration: const InputDecoration(labelText: 'Jenisnya'),
+                            items: AccountType.values
+                                .map(
+                                  (t) => DropdownMenuItem<AccountType>(
+                                    value: t,
+                                    child: Text(t.label),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) setState(() => _accountType = v);
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            controller: _openingBalanceCtrl,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                            decoration: const InputDecoration(labelText: 'Saldo sekarang (Rp)'),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ],
-                if (_error != null) ...[
-                  const SizedBox(height: 14),
-                  Text(
-                    _error!,
-                    style: const TextStyle(
-                      color: AppColors.expense,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 14),
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Perkiraan pembagian budget bulanan',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
                     ),
                   ),
+                  const SizedBox(height: 10),
+                  for (final r in recs)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            '${r.label} (${(r.ratio * 100).round()}%)',
+                            style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
+                          ),
+                          Text(
+                            Format.rupiah(r.amount),
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                              fontFeatures: AppTheme.tabularFigures,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                 ],
-                const SizedBox(height: 24),
-                FilledButton(
-                  onPressed: _busy ? null : _next,
-                  child: Text(
-                    _busy
-                        ? 'Menyimpan...'
-                        : _step < 3
-                            ? 'Lanjut'
-                            : 'Mulai pakai Budgetin Aja',
+              ),
+            ),
+          ],
+        );
+    }
+  }
+}
+
+class _IntroFeatureCard extends StatelessWidget {
+  const _IntroFeatureCard({
+    required this.icon,
+    required this.iconColor,
+    required this.iconBg,
+    required this.title,
+    required this.body,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final Color iconBg;
+  final String title;
+  final String body;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      padding: const EdgeInsets.all(18),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 48,
+            height: 48,
+            child: Material(
+              color: iconBg,
+              shape: const ScallopedShapeBorder(lobes: 8, depth: 0.10),
+              child: Icon(icon, size: 22, color: iconColor),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  body,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    color: AppColors.textSecondary,
+                    height: 1.45,
                   ),
                 ),
               ],
             ),
           ),
-        ),
+        ],
       ),
     );
   }

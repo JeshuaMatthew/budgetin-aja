@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/common.dart';
@@ -10,300 +10,331 @@ import '../../core/widgets/transaction_tiles.dart';
 import '../../data/app_database.dart';
 import '../../data/providers.dart';
 
-Future<void> showTransactionSheet(
-  BuildContext context, {
-  Transaction? edit,
-  TxType initialType = TxType.expense,
-}) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (BuildContext context) => Padding(
-      padding:
-          EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: _TransactionSheet(edit: edit, initialType: initialType),
-    ),
-  );
-}
+class TransactionSheet extends ConsumerStatefulWidget {
+  const TransactionSheet({
+    super.key,
+    this.editTransaction,
+    this.initialType = TxType.expense,
+  });
 
-class _TransactionSheet extends ConsumerStatefulWidget {
-  const _TransactionSheet({this.edit, this.initialType = TxType.expense});
+  final TransactionModel? editTransaction;
+  final String initialType;
 
-  final Transaction? edit;
-  final TxType initialType;
+  static Future<void> show(
+    BuildContext context, {
+    TransactionModel? editTransaction,
+    String initialType = TxType.expense,
+  }) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (_) => TransactionSheet(
+        editTransaction: editTransaction,
+        initialType: initialType,
+      ),
+    );
+  }
 
   @override
-  ConsumerState<_TransactionSheet> createState() => _TransactionSheetState();
+  ConsumerState<TransactionSheet> createState() => _TransactionSheetState();
 }
 
-class _TransactionSheetState extends ConsumerState<_TransactionSheet> {
-  final GlobalKey<FormState> _key = GlobalKey<FormState>();
-  late TxType _type;
-  late final TextEditingController _amount = TextEditingController(
-    text: widget.edit == null ? '' : '${widget.edit!.amount}',
-  );
-  late final TextEditingController _note = TextEditingController(
-    text: widget.edit?.description ?? '',
-  );
+class _TransactionSheetState extends ConsumerState<TransactionSheet> {
+  late String _type;
+  late TextEditingController _amountCtrl;
+  late TextEditingController _noteCtrl;
   int? _categoryId;
   int? _accountId;
-  DateTime _date = DateTime.now();
-  bool _busy = false;
+  late DateTime _date;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _type = widget.edit == null
-        ? widget.initialType
-        : TxType.fromValue(widget.edit!.type);
-    _categoryId = widget.edit?.categoryId;
-    _accountId = widget.edit?.accountId;
-    _date = widget.edit?.transactionDate ?? DateTime.now();
+    final edit = widget.editTransaction;
+    if (edit != null) {
+      _type = edit.type == TxType.income ? TxType.income : TxType.expense;
+      _amountCtrl = TextEditingController(text: '${edit.amount}');
+      _noteCtrl = TextEditingController(text: edit.description ?? '');
+      _categoryId = edit.categoryId;
+      _accountId = edit.accountId;
+      _date = edit.transactionDate;
+    } else {
+      _type = widget.initialType;
+      _amountCtrl = TextEditingController();
+      _noteCtrl = TextEditingController();
+      _date = DateTime.now();
+    }
   }
 
   @override
   void dispose() {
-    _amount.dispose();
-    _note.dispose();
+    _amountCtrl.dispose();
+    _noteCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _save(
-    List<Category> filteredCats,
-    List<Account> accounts,
-  ) async {
-    setState(() => _error = null);
-    if (!(_key.currentState?.validate() ?? false)) return;
-    final int? userId = ref.read(currentUserProvider);
-    if (userId == null) return;
-
-    final int? catId = _categoryId ??
-        (filteredCats.isNotEmpty ? filteredCats.first.id : null);
-    final int? accId =
-        _accountId ?? (accounts.isNotEmpty ? accounts.first.id : null);
-    if (catId == null || accId == null) {
-      setState(() => _error = 'Pilih akun dan kategori terlebih dahulu.');
-      return;
-    }
-
-    final int amount = Validators.parseInt(_amount.text) ?? 0;
-    setState(() => _busy = true);
-    final repo = ref.read(financeRepositoryProvider);
-    try {
-      if (widget.edit != null) {
-        await repo.updateTransaction(
-          widget.edit!.id,
-          accountId: accId,
-          categoryId: catId,
-          type: _type,
-          amount: amount,
-          date: _date,
-          description: _note.text,
-        );
-      } else {
-        await repo.addTransaction(
-          userId: userId,
-          accountId: accId,
-          categoryId: catId,
-          type: _type,
-          amount: amount,
-          date: _date,
-          description: _note.text,
-        );
-      }
-      if (!mounted) return;
-      Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            widget.edit != null
-                ? 'Transaksi diperbarui.'
-                : 'Transaksi dicatat.',
-          ),
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _busy = false);
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+    );
+    if (picked != null) {
+      setState(() => _date = DateTime(picked.year, picked.month, picked.day, 12));
     }
   }
 
-  Future<void> _delete() async {
-    if (widget.edit == null) return;
-    await ref.read(financeRepositoryProvider).deleteTransaction(widget.edit!.id);
-    if (!mounted) return;
+  void _save(int? effectiveAccId, int? effectiveCatId) {
+    setState(() => _error = null);
+    final err = Validators.amount(_amountCtrl.text);
+    if (err != null) {
+      setState(() => _error = err);
+      return;
+    }
+    final userId = ref.read(currentUserIdProvider);
+    if (userId == null || effectiveAccId == null || effectiveCatId == null) {
+      setState(() => _error = 'Pilih dompet dan kategori dulu ya.');
+      return;
+    }
+    final amount = Validators.parseAmountInt(_amountCtrl.text) ?? 0;
+    final repo = ref.read(financeRepoProvider);
+
+    if (widget.editTransaction != null) {
+      repo.updateTransaction(
+        widget.editTransaction!.id,
+        accountId: effectiveAccId,
+        categoryId: effectiveCatId,
+        type: _type,
+        amount: amount,
+        date: _date,
+        description: _noteCtrl.text,
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Catatan diperbarui.')),
+      );
+    } else {
+      repo.addTransaction(
+        userId: userId,
+        accountId: effectiveAccId,
+        categoryId: effectiveCatId,
+        type: _type,
+        amount: amount,
+        date: _date,
+        description: _noteCtrl.text,
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Catatan tersimpan.')),
+      );
+    }
     Navigator.of(context).pop();
+  }
+
+  void _delete() {
+    final edit = widget.editTransaction;
+    if (edit == null) return;
+    ref.read(financeRepoProvider).deleteTransaction(edit.id);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Transaksi dihapus.')),
+      const SnackBar(content: Text('Catatan dihapus.')),
     );
+    Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final List<Category> allCats =
-        ref.watch(categoriesProvider).valueOrNull ?? const <Category>[];
-    final List<Account> accounts =
-        ref.watch(accountsProvider).valueOrNull ?? const <Account>[];
-    final List<Category> filteredCats =
-        allCats.where((Category c) => c.type == _type.value).toList();
+    final accounts = ref.watch(accountsProvider);
+    final categories = ref.watch(categoriesProvider);
+    final filteredCats = categories.where((c) => c.type == _type).toList();
 
-    final int? effectiveCatId =
-        filteredCats.any((Category c) => c.id == _categoryId)
-            ? _categoryId
-            : (filteredCats.isNotEmpty ? filteredCats.first.id : null);
-    final int? effectiveAccId = accounts.any((Account a) => a.id == _accountId)
+    final effectiveCatId = filteredCats.any((c) => c.id == _categoryId)
+        ? _categoryId
+        : (filteredCats.isNotEmpty ? filteredCats.first.id : null);
+    final effectiveAccId = accounts.any((a) => a.id == _accountId)
         ? _accountId
         : (accounts.isNotEmpty ? accounts.first.id : null);
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.9,
-      ),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-        child: Form(
-          key: _key,
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          14,
+          20,
+          20 + MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Center(
-                child: Container(
-                  width: 44,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 16),
-                  decoration: BoxDecoration(
-                    color: AppColors.border,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-              ),
+              const SheetHandle(),
+              const SizedBox(height: 12),
               Row(
                 children: [
                   Expanded(
                     child: Text(
-                      widget.edit != null
-                          ? 'Ubah transaksi'
-                          : 'Catat transaksi',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  if (widget.edit != null)
-                    IconButton(
-                      onPressed: _delete,
-                      icon: const Icon(
-                        Icons.delete_outline,
-                        color: AppColors.expense,
+                      widget.editTransaction != null ? 'Ubah Catatan' : 'Catat Transaksi',
+                      style: const TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                        letterSpacing: -0.3,
                       ),
                     ),
+                  ),
+                  if (widget.editTransaction != null)
+                    IconButton(
+                      onPressed: _delete,
+                      icon: const Icon(Icons.delete_outline_rounded, color: AppColors.expense),
+                      tooltip: 'Hapus catatan',
+                    ),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded, color: AppColors.textTertiary),
+                  ),
                 ],
               ),
-              const SizedBox(height: 14),
-              SegmentedChoice<TxType>(
+              const SizedBox(height: 12),
+              SegmentedChoice<String>(
                 value: _type,
-                options: const <(TxType, String)>[
+                options: const [
                   (TxType.expense, 'Pengeluaran'),
                   (TxType.income, 'Pemasukan'),
                 ],
-                onChanged: (TxType next) => setState(() {
-                  _type = next;
-                  _categoryId = null;
-                }),
+                onChanged: (next) {
+                  setState(() {
+                    _type = next;
+                    _categoryId = null;
+                  });
+                },
               ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _amount,
+              const SizedBox(height: 16),
+              const Text(
+                'Nominal',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _amountCtrl,
                 keyboardType: TextInputType.number,
-                inputFormatters: <TextInputFormatter>[
-                  FilteringTextInputFormatter.digitsOnly,
-                ],
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 style: const TextStyle(
-                  fontSize: 20,
+                  fontSize: 24,
                   fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                  fontFeatures: AppTheme.tabularFigures,
                 ),
                 decoration: const InputDecoration(
-                  labelText: 'Nominal',
                   prefixText: 'Rp ',
+                  prefixStyle: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textTertiary,
+                  ),
                   hintText: '0',
                 ),
-                validator: Validators.amount,
               ),
               const SizedBox(height: 14),
-              TextFormField(
-                controller: _note,
+              TextField(
+                controller: _noteCtrl,
                 decoration: const InputDecoration(
-                  labelText: 'Catatan (opsional)',
-                  hintText: 'Makan siang, kopi, ongkos...',
-                  prefixIcon: Icon(Icons.notes_outlined),
+                  labelText: 'Catatan tambahan (opsional)',
+                  hintText: 'Misal: makan siang, kopi, ongkos ojol...',
+                  prefixIcon: Icon(Icons.notes_rounded, size: 18),
                 ),
               ),
-              const SizedBox(height: 14),
-              Text('Akun', style: Theme.of(context).textTheme.labelLarge),
+              const SizedBox(height: 16),
+              const Text(
+                'Pakai dompet mana?',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: [
-                  for (final Account a in accounts)
-                    ChoiceChip(
-                      label: Text(a.name),
-                      selected: effectiveAccId == a.id,
-                      onSelected: (_) => setState(() => _accountId = a.id),
+                children: accounts.map((a) {
+                  final selected = effectiveAccId == a.id;
+                  return ChoiceChip(
+                    label: Text(a.name),
+                    selected: selected,
+                    onSelected: (_) => setState(() => _accountId = a.id),
+                    selectedColor: AppColors.primarySoft,
+                    labelStyle: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: selected ? AppColors.primary : AppColors.textSecondary,
                     ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Text('Kategori', style: Theme.of(context).textTheme.labelLarge),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final Category c in filteredCats)
-                    ChoiceChip(
-                      avatar: CategoryAvatar(
-                        icon: c.icon,
-                        colorIndex: c.colorIndex,
-                        size: 22,
-                      ),
-                      label: Text(c.name),
-                      selected: effectiveCatId == c.id,
-                      onSelected: (_) => setState(() => _categoryId = c.id),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final DateTime? picked = await showDatePicker(
-                    context: context,
-                    initialDate: _date,
-                    firstDate: DateTime(2020),
-                    lastDate: DateTime(2040),
-                    locale: const Locale('id'),
                   );
-                  if (picked != null) setState(() => _date = picked);
-                },
-                icon: const Icon(Icons.calendar_today_outlined, size: 18),
-                label: Text('Tanggal: ${Format.date(_date)}'),
+                }).toList(),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Pilih kategori',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: filteredCats.map((c) {
+                  final selected = effectiveCatId == c.id;
+                  return ChoiceChip(
+                    avatar: CategoryAvatar(icon: c.icon, colorIndex: c.colorIndex, size: 22),
+                    label: Text(c.name),
+                    selected: selected,
+                    onSelected: (_) => setState(() => _categoryId = c.id),
+                    selectedColor: AppColors.primarySoft,
+                    labelStyle: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: selected ? AppColors.primary : AppColors.textSecondary,
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 16),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FilledButton.tonalIcon(
+                  onPressed: _pickDate,
+                  icon: const Icon(Icons.calendar_today_rounded, size: 16),
+                  label: Text('Tanggal: ${Format.date(_date)}'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                  ),
+                ),
               ),
               if (_error != null) ...[
                 const SizedBox(height: 10),
                 Text(
                   _error!,
-                  style: const TextStyle(color: AppColors.expense, fontSize: 13),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.expense,
+                  ),
                 ),
               ],
               const SizedBox(height: 18),
               FilledButton(
-                onPressed: _busy ? null : () => _save(filteredCats, accounts),
+                onPressed: () => _save(effectiveAccId, effectiveCatId),
                 child: Text(
-                  _busy
-                      ? 'Menyimpan...'
-                      : widget.edit != null
-                          ? 'Simpan perubahan'
-                          : 'Simpan transaksi',
+                  widget.editTransaction != null ? 'Simpan Perubahan' : 'Simpan Catatan',
                 ),
               ),
             ],

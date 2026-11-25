@@ -1,526 +1,729 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/utils/web_file_helper.dart';
 import '../../core/widgets/charts.dart';
 import '../../core/widgets/common.dart';
-import '../../data/app_database.dart';
+import '../../core/widgets/expressive_shapes.dart';
 import '../../data/providers.dart';
 import '../../services/export/report_exporter.dart';
 import '../../state/analytics_providers.dart';
 
-class AnalyticsScreen extends ConsumerWidget {
+class AnalyticsScreen extends ConsumerStatefulWidget {
   const AnalyticsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final AsyncValue<AnalyticsData?> data = ref.watch(analyticsProvider);
-
-    return Scaffold(
-      body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: () async => ref.invalidate(analyticsProvider),
-          child: data.when(
-            loading: () => const Center(
-              child: Padding(
-                padding: EdgeInsets.only(top: 120),
-                child: CircularProgressIndicator(),
-              ),
-            ),
-            error: (Object e, StackTrace _) => ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
-                const SizedBox(height: 80),
-                EmptyState(
-                  title: 'Analytics belum bisa dimuat',
-                  message: 'Coba muat ulang halaman ini.',
-                  actionLabel: 'Coba lagi',
-                  onAction: () => ref.invalidate(analyticsProvider),
-                ),
-              ],
-            ),
-            data: (AnalyticsData? d) =>
-                d == null ? const SizedBox.shrink() : _Body(d: d),
-          ),
-        ),
-      ),
-    );
-  }
+  ConsumerState<AnalyticsScreen> createState() => _AnalyticsScreenState();
 }
 
-class _Body extends ConsumerWidget {
-  const _Body({required this.d});
+class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
+  int? _selectedCatId;
+  bool _dailyTrend = false;
 
-  final AnalyticsData d;
+  Future<void> _exportFile(String kind) async {
+    final user = ref.read(currentUserProvider);
+    final transactions = ref.read(transactionsProvider);
+    final categories = ref.read(categoriesProvider);
+    final accounts = ref.read(accountsProvider);
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final DateTime now = DateTime.now();
-
-    final List<({int id, String label, int amount, Color color})> segments =
-        <({int id, String label, int amount, Color color})>[
-      for (final CategorySlice s in d.categorySlices)
-        (
-          id: s.category.id,
-          label: s.category.name,
-          amount: s.amount,
-          color: AppColors.colorAt(s.category.colorIndex),
-        ),
-    ];
-
-    final int selectedId = ref.watch(_analyticsCategoryProvider) ?? -1;
-    CategorySlice? selected;
-    for (final CategorySlice s in d.categorySlices) {
-      if (s.category.id == selectedId) selected = s;
+    if (user == null || transactions.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Belum ada catatan yang bisa disimpan.')),
+      );
+      return;
     }
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 12, 18, 32),
-      children: [
-        PageHeader(
-          title: 'Analytics',
-          subtitle: Format.monthYear(now),
-        ),
-        const SizedBox(height: 12),
+    final catMap = {for (final c in categories) c.id: c};
+    final accMap = {for (final a in accounts) a.id: a.name};
+    final now = DateTime.now();
+    final dateTag =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final fileName = 'budgetin-aja-laporan-$dateTag.$kind';
 
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Ringkasan', style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: _StatBox(
-                      label: 'Pemasukan',
-                      value: Format.rupiah(d.income),
-                      color: AppColors.income,
-                      icon: Icons.arrow_downward_rounded,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _StatBox(
-                      label: 'Pengeluaran',
-                      value: Format.rupiah(d.expense),
-                      color: AppColors.expense,
-                      icon: Icons.arrow_upward_rounded,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: _StatBox(
-                      label: 'Sisa bulan ini',
-                      value: Format.rupiah(d.savings),
-                      color: d.savings >= 0
-                          ? AppColors.primary
-                          : AppColors.expense,
-                      icon: Icons.savings_outlined,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _StatBox(
-                      label: 'Savings rate',
-                      value: d.income <= 0
-                          ? '—'
-                          : Format.percent((d.savings / d.income) * 100),
-                      color: AppColors.primary,
-                      icon: Icons.percent_rounded,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+    if (kind == 'pdf') {
+      final bytes = ReportExporter.toPdfBytes(
+        userName: user.name,
+        transactions: transactions,
+        categoryById: catMap,
+        accountNames: accMap,
+        exportedAt: now,
+      );
+      final ok = WebFileHelper.downloadBytesFile(
+        fileName: fileName,
+        bytes: bytes,
+        mimeType: 'application/pdf',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ok
+                ? 'Laporan PDF $fileName berhasil diunduh.'
+                : 'Unduhan PDF hanya didukung di browser web.',
           ),
         ),
+      );
+      return;
+    }
 
-        const SectionHeader(title: 'Bandingkan bulan lalu'),
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: _MonthBar(
-                      label:
-                          Format.monthYear(DateTime(now.year, now.month - 1)),
-                      value: d.prevExpense,
-                      fraction:
-                          _monthFraction(d.prevExpense, d.prevExpense, d.expense),
-                      color: AppColors.textTertiary,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _MonthBar(
-                      label: Format.monthYear(now),
-                      value: d.expense,
-                      fraction:
-                          _monthFraction(d.expense, d.prevExpense, d.expense),
-                      color: AppColors.primary,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  StatusBadge(
-                    label: d.diffVsPrev >= 0
-                        ? '+${Format.rupiah(d.diffVsPrev)}'
-                        : '-${Format.rupiah(d.diffVsPrev.abs())}',
-                    color: d.diffVsPrev > 0
-                        ? AppColors.expense
-                        : AppColors.income,
-                    softColor: d.diffVsPrev > 0
-                        ? AppColors.expenseSoft
-                        : AppColors.incomeSoft,
-                    icon: d.diffVsPrev > 0
-                        ? Icons.trending_up_rounded
-                        : Icons.trending_down_rounded,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    d.prevExpense == 0
-                        ? ''
-                        : Format.percent(d.diffPercent.abs(), decimalDigits: 1),
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w700, fontSize: 14),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(d.comparisonSummary,
-                  style: Theme.of(context).textTheme.bodyMedium),
-            ],
-          ),
-        ),
-
-        const SectionHeader(title: 'Tren pengeluaran'),
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SimpleBarChart(
-                bars: <({String label, int value, Color color})>[
-                  for (final ({DateTime month, int expense}) t in d.trend)
-                    (
-                      label: _shortMonth(t.month),
-                      value: t.expense,
-                      color: AppColors.primary,
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(d.trendSummary,
-                  style: Theme.of(context).textTheme.bodyMedium),
-            ],
-          ),
-        ),
-
-        const SectionHeader(title: 'Pengeluaran per kategori'),
-        AppCard(
-          child: Column(
-            children: [
-              CategoryDonutChart(
-                segments: segments,
-                total: d.expense,
-                selectedId: selectedId == -1 ? null : selectedId,
-                centerTitle:
-                    selected != null ? selected.category.name : 'Total',
-                centerValue: selected != null
-                    ? Format.rupiah(selected.amount)
-                    : Format.rupiah(d.expense),
-                onSegmentSelected: (int id) {
-                  final int? cur = ref.read(_analyticsCategoryProvider);
-                  ref.read(_analyticsCategoryProvider.notifier).state =
-                      cur == id ? null : id;
-                },
-              ),
-              if (selected != null) ...[
-                const Divider(height: 26),
-                Text(
-                  '${Format.rupiah(selected.amount)} · '
-                  '${Format.percent(selected.share)} dari total pengeluaran',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 4),
-                TextButton(
-                  onPressed: () => context.go('/transactions'),
-                  child: const Text('Lihat transaksi kategori ini'),
-                ),
-              ] else ...[
-                const SizedBox(height: 12),
-                Text(
-                  'Pilih irisan untuk melihat detail persentase dan '
-                  'menuju daftar transaksinya.',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ],
-          ),
-        ),
-
-        const SectionHeader(title: 'Kinerja budget'),
-        if (d.budgetRows.isEmpty)
-          AppCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Belum ada budget bulan ini',
-                    style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 6),
-                Text(
-                  'Buat budget supaya kamu tahu kategori mana yang masih '
-                  'aman dan mana yang sudah lewat batas.',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 14),
-                FilledButton.tonal(
-                  onPressed: () => context.go('/budget'),
-                  child: const Text('Buat budget'),
-                ),
-              ],
-            ),
+    final content = kind == 'csv'
+        ? ReportExporter.toCsv(
+            transactions: transactions,
+            categoryById: catMap,
+            accountNames: accMap,
           )
-        else
+        : ReportExporter.toJson(
+            userName: user.name,
+            transactions: transactions,
+            categoryById: catMap,
+            accountNames: accMap,
+          );
+
+    final mime =
+        kind == 'csv' ? 'text/csv;charset=utf-8' : 'application/json;charset=utf-8';
+
+    final ok = WebFileHelper.downloadTextFile(
+      fileName: fileName,
+      content: content,
+      mimeType: mime,
+    );
+    if (!mounted) return;
+
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('File $fileName berhasil diunduh.')),
+      );
+    } else {
+      await Clipboard.setData(ClipboardData(text: content));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Isi laporan disalin ke clipboard.')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final analytics = ref.watch(analyticsProvider);
+    final currentUser = ref.watch(currentUserProvider);
+    if (analytics == null || currentUser == null) {
+      return const Center(child: ExpressiveLoadingIndicator());
+    }
+
+    final savingsRate =
+        analytics.income <= 0 ? 0.0 : (analytics.savings / analytics.income) * 100;
+    final maxComp = math.max(1, math.max(analytics.prevExpense, analytics.expense));
+    final selectedSlice = _selectedCatId != null
+        ? analytics.categorySlices.where((s) => s.category.id == _selectedCatId).firstOrNull
+        : null;
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        children: [
+          PageHeader(title: 'Laporan', subtitle: Format.monthYear(DateTime.now())),
+          const SizedBox(height: 8),
+
+          // 2x2 Summary Grid (M3 Expressive Tonal Contrast)
+          Row(
+            children: [
+              Expanded(
+                child: AppCard(
+                  backgroundColor: AppColors.incomeSoft,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Uang masuk',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.onIncomeContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        Format.rupiah(analytics.income),
+                        style: const TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.6,
+                          color: AppColors.income,
+                          fontFeatures: AppTheme.tabularFigures,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: AppCard(
+                  backgroundColor: AppColors.expenseSoft,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Uang keluar',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.onExpenseContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        Format.rupiah(analytics.expense),
+                        style: const TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.6,
+                          color: AppColors.expense,
+                          fontFeatures: AppTheme.tabularFigures,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: AppCard(
+                  backgroundColor: AppColors.primarySoft,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Sisa bulan ini',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.onPrimaryContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        Format.rupiah(analytics.savings),
+                        style: TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.6,
+                          fontFeatures: AppTheme.tabularFigures,
+                          color: analytics.savings >= 0 ? AppColors.primary : AppColors.expense,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: AppCard(
+                  backgroundColor: AppColors.tertiarySoft,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Porsi ditabung',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.onTertiaryContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        Format.percent(savingsRate, 1),
+                        style: const TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.6,
+                          color: AppColors.tertiary,
+                          fontFeatures: AppTheme.tabularFigures,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          // Month Comparison
           AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Expanded(
-                      child: Text('Total pemakaian',
-                          style: Theme.of(context).textTheme.titleMedium),
+                    const Expanded(
+                      child: Text(
+                        'Dibanding bulan lalu',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
                     ),
-                    StatusBadge(
-                      label: Format.percent(d.budgetUsage),
-                      color: d.budgetUsage >= 100
-                          ? AppColors.risk
-                          : d.budgetUsage >= 85
-                              ? AppColors.warning
-                              : AppColors.safe,
-                      softColor: d.budgetUsage >= 100
-                          ? AppColors.riskSoft
-                          : d.budgetUsage >= 85
-                              ? AppColors.warningSoft
-                              : AppColors.safeSoft,
+                    if (analytics.prevExpense > 0) ...[
+                      const SizedBox(width: 8),
+                      StatusBadge(
+                        label:
+                            '${analytics.diffVsPrev >= 0 ? '+' : '-'}${Format.percent(analytics.diffPercent.abs(), 1)}',
+                        color: analytics.diffVsPrev <= 0 ? AppColors.income : AppColors.expense,
+                        softColor:
+                            analytics.diffVsPrev <= 0 ? AppColors.incomeSoft : AppColors.expenseSoft,
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Bulan lalu',
+                        style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                      ),
+                    ),
+                    Text(
+                      Format.rupiah(analytics.prevExpense),
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                        fontFeatures: AppTheme.tabularFigures,
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
-                for (final BudgetPerfRow r in d.budgetRows)
-                  BudgetVsActualBar(
-                    label: r.category.name,
-                    budget: r.budget,
-                    actual: r.actual,
-                    color: AppColors.colorAt(r.category.colorIndex),
+                const SizedBox(height: 6),
+                LabeledProgress(
+                  percent: (analytics.prevExpense / maxComp) * 100,
+                  color: const Color(0xFF64748B),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Bulan ini',
+                        style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                      ),
+                    ),
+                    Text(
+                      Format.rupiah(analytics.expense),
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                        fontFeatures: AppTheme.tabularFigures,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                LabeledProgress(
+                  percent: (analytics.expense / maxComp) * 100,
+                  color: AppColors.primary,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  analytics.comparisonSummary,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: AppColors.textSecondary,
+                    height: 1.45,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Trend Chart (6 Bulan vs 14 Hari)
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    const Text(
+                      'Pola pengeluaran',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('6 Bulan'),
+                          selected: !_dailyTrend,
+                          onSelected: (_) => setState(() => _dailyTrend = false),
+                          selectedColor: AppColors.primarySoft,
+                          labelStyle: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: !_dailyTrend ? AppColors.primary : AppColors.textSecondary,
+                          ),
+                        ),
+                        ChoiceChip(
+                          label: const Text('14 Hari'),
+                          selected: _dailyTrend,
+                          onSelected: (_) => setState(() => _dailyTrend = true),
+                          selectedColor: AppColors.primarySoft,
+                          labelStyle: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: _dailyTrend ? AppColors.primary : AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Builder(
+                  builder: (context) {
+                    if (_dailyTrend) {
+                      final flow = analytics.dailyFlow.length > 14
+                          ? analytics.dailyFlow.sublist(analytics.dailyFlow.length - 14)
+                          : analytics.dailyFlow;
+                      final total14 = flow.fold<int>(0, (sum, e) => sum + e.expense);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SimpleBarChart(
+                            bars: [
+                              for (var i = 0; i < flow.length; i++)
+                                SimpleBarItem(
+                                  label: '${flow[i].day.day}',
+                                  value: flow[i].expense,
+                                  color: i == flow.length - 1
+                                      ? AppColors.primary
+                                      : const Color(0xFF94A3B8),
+                                ),
+                            ],
+                            height: 175,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            'Total pengeluaran ${flow.length} hari terakhir: ${Format.rupiah(total14)}.',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.textSecondary,
+                              fontFeatures: AppTheme.tabularFigures,
+                            ),
+                          ),
+                        ],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SimpleBarChart(
+                          bars: [
+                            for (var i = 0; i < analytics.trend.length; i++)
+                              SimpleBarItem(
+                                label: Format.monthShort(analytics.trend[i].month),
+                                value: analytics.trend[i].expense,
+                                color: i == analytics.trend.length - 1
+                                    ? AppColors.primary
+                                    : const Color(0xFF94A3B8),
+                              ),
+                          ],
+                          height: 175,
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          analytics.trendSummary,
+                          style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Category Donut
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Pengeluaran tiap kategori',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                CategoryDonutChart(
+                  segments: analytics.categorySlices
+                      .map(
+                        (s) => DonutSegment(
+                          id: s.category.id,
+                          label: s.category.name,
+                          amount: s.amount,
+                          color: AppColors.colorAt(s.category.colorIndex),
+                        ),
+                      )
+                      .toList(),
+                  total: analytics.expense,
+                  selectedId: _selectedCatId,
+                  centerTitle: selectedSlice != null ? selectedSlice.category.name : 'Total',
+                  centerValue: Format.compact(
+                    selectedSlice != null ? selectedSlice.amount : analytics.expense,
+                  ),
+                  onSegmentSelected: (id) {
+                    setState(() => _selectedCatId = _selectedCatId == id ? null : id);
+                  },
+                ),
+                if (selectedSlice != null) ...[
+                  const SizedBox(height: 12),
+                  const Divider(height: 1),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${selectedSlice.category.name}: ${Format.rupiah(selectedSlice.amount)} (${Format.percent(selectedSlice.share, 1)})',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary,
+                            fontFeatures: AppTheme.tabularFigures,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => context.go('/transactions'),
+                        child: const Text('Lihat catatan'),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Budget Performance
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Kondisi budget',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Terpakai ${Format.percent(analytics.budgetUsage)}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textSecondary,
+                        fontFeatures: AppTheme.tabularFigures,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (analytics.budgetRows.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 10),
+                    child: Text(
+                      'Belum ada budget yang dipasang bulan ini.',
+                      style: TextStyle(fontSize: 13, color: AppColors.textTertiary),
+                    ),
+                  )
+                else
+                  Column(
+                    children: analytics.budgetRows
+                        .map(
+                          (b) => BudgetVsActualBar(
+                            label: b.category.name,
+                            budget: b.budget,
+                            actual: b.actual,
+                            color: AppColors.colorAt(b.category.colorIndex),
+                          ),
+                        )
+                        .toList(),
                   ),
               ],
             ),
           ),
+          const SizedBox(height: 14),
 
-        const SectionHeader(title: 'Arus kas bulan ini'),
-        AppCard(
-          child: CashFlowChart(
-            points: d.dailyFlow,
-            from: Month.firstDay(now),
-            to: now,
-            height: 190,
-          ),
-        ),
-
-        const SectionHeader(title: 'Insight tambahan'),
-        _InsightLine(
-            icon: Icons.calendar_view_week_rounded,
-            text: d.weekdayWeekendSummary),
-        _InsightLine(
-          icon: Icons.pie_chart_outline,
-          text: d.categorySlices.isEmpty
-              ? 'Belum ada pengeluaran bulan ini.'
-              : 'Kategori terbesar: ${d.categorySlices.first.category.name} '
-                  '(${Format.percent(d.categorySlices.first.share)}) '
-                  'dengan ${Format.rupiah(d.categorySlices.first.amount)}.',
-        ),
-        _InsightLine(
-          icon: Icons.savings_outlined,
-          text: d.income <= 0
-              ? 'Belum ada pemasukan tercatat bulan ini.'
-              : 'Kamu menyisihkan ${Format.percent((d.savings / d.income) * 100)} '
-                  'dari pemasukan bulan ini.',
-        ),
-
-        const SectionHeader(title: 'Ekspor laporan keuangan'),
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Unduh seluruh riwayat transaksimu dalam format CSV (Excel) atau JSON untuk arsip pribadi.',
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.4,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _export(context, ref, asJson: false),
-                      icon: const Icon(Icons.table_chart_outlined, size: 18),
-                      label: const Text('Unduh CSV'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FilledButton.tonalIcon(
-                      onPressed: () => _export(context, ref, asJson: true),
-                      icon: const Icon(Icons.data_object_rounded, size: 18),
-                      label: const Text('Unduh JSON'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _export(
-    BuildContext context,
-    WidgetRef ref, {
-    required bool asJson,
-  }) async {
-    final int? userId = ref.read(currentUserProvider);
-    if (userId == null) return;
-    final AppDatabase db = ref.read(appDatabaseProvider);
-    await db.ensureInitialized();
-    final User? user =
-        db.users.where((User u) => u.id == userId).firstOrNull;
-    final List<Transaction> txs =
-        db.transactions.where((Transaction t) => t.userId == userId).toList();
-    final Map<int, Category> catById = <int, Category>{
-      for (final Category c in db.categories)
-        if (c.userId == userId) c.id: c,
-    };
-    final Map<int, String> accNames = <int, String>{
-      for (final Account a in db.accounts)
-        if (a.userId == userId) a.id: a.name,
-    };
-
-    final String content = asJson
-        ? ReportExporter.toJson(
-            userName: user?.name ?? 'Pengguna Budgetin Aja',
-            transactions: txs,
-            categoryById: catById,
-            accountNames: accNames,
-          )
-        : ReportExporter.toCsv(
-            transactions: txs,
-            categoryById: catById,
-            accountNames: accNames,
-          );
-
-    final String fileName =
-        'laporan_budgetin_aja.${asJson ? 'json' : 'csv'}';
-    final bool downloaded = WebFileHelper.downloadTextFile(
-      fileName: fileName,
-      content: content,
-      mimeType: asJson
-          ? 'application/json;charset=utf-8'
-          : 'text/csv;charset=utf-8',
-    );
-
-    if (!downloaded) {
-      await Clipboard.setData(ClipboardData(text: content));
-    }
-
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: AppColors.income,
-        content: Text(
-          downloaded
-              ? 'Laporan $fileName (${txs.length} transaksi) berhasil diunduh.'
-              : 'Laporan disalin ke clipboard (${txs.length} transaksi).',
-        ),
-      ),
-    );
-  }
-
-  static String _shortMonth(DateTime d) => Format.shortDate(d).split(' ').last;
-}
-
-final StateProvider<int?> _analyticsCategoryProvider =
-    StateProvider<int?>((Ref ref) => null);
-
-class _StatBox extends StatelessWidget {
-  const _StatBox({
-    required this.label,
-    required this.value,
-    required this.color,
-    required this.icon,
-  });
-
-  final String label;
-  final String value;
-  final Color color;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withValues(alpha: 0.18)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 14, color: color),
-              const SizedBox(width: 5),
-              Expanded(
-                child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
+          // Monthly Cash Flow
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Arus kas bulan ini',
                   style: TextStyle(
-                      fontSize: 11.5,
-                      color: color.withValues(alpha: 0.9),
-                      fontWeight: FontWeight.w600),
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                    letterSpacing: -0.2,
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+                CashFlowChart(points: analytics.dailyFlow, height: 190),
+              ],
+            ),
           ),
-          const SizedBox(height: 8),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              value,
-              style: const TextStyle(
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary),
+          const SizedBox(height: 14),
+
+          // Additional Insights
+          AppCard(
+            backgroundColor: AppColors.surfaceContainerLow,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.lightbulb_outline_rounded, color: AppColors.primary, size: 20),
+                    SizedBox(width: 8),
+                    Text(
+                      'Catatan pola belanjamu',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                _BulletLine(analytics.weekdayWeekendSummary),
+                _BulletLine(
+                  analytics.categorySlices.isNotEmpty
+                      ? 'Paling banyak keluar buat ${analytics.categorySlices.first.category.name} (${Format.percent(analytics.categorySlices.first.share)}).'
+                      : 'Belum ada pengeluaran yang tercatat bulan ini.',
+                ),
+                _BulletLine(
+                  savingsRate >= 20
+                      ? 'Mantap, porsi tabunganmu bulan ini sudah ${Format.percent(savingsRate, 1)}. Pertahankan ya!'
+                      : 'Coba sisihkan minimal 15-20% pemasukan biar tabungan tetap aman.',
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Export Card
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Simpan laporan keuanganmu',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Unduh semua catatanmu dalam bentuk CSV, JSON, atau PDF buat arsip pribadi.',
+                  style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        onPressed: () => _exportFile('csv'),
+                        icon: const Icon(Icons.download_rounded, size: 17),
+                        label: const Text('CSV'),
+                        style: ButtonStyle(
+                          minimumSize: const WidgetStatePropertyAll(Size(0, 50)),
+                          padding: const WidgetStatePropertyAll(
+                            EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          shape: expressiveHorizontalGroupShape(0, 3),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        onPressed: () => _exportFile('json'),
+                        icon: const Icon(Icons.data_object_rounded, size: 17),
+                        label: const Text('JSON'),
+                        style: ButtonStyle(
+                          minimumSize: const WidgetStatePropertyAll(Size(0, 50)),
+                          padding: const WidgetStatePropertyAll(
+                            EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          shape: expressiveHorizontalGroupShape(1, 3),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () => _exportFile('pdf'),
+                        icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
+                        label: const Text('PDF'),
+                        style: ButtonStyle(
+                          minimumSize: const WidgetStatePropertyAll(Size(0, 50)),
+                          padding: const WidgetStatePropertyAll(
+                            EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          shape: expressiveHorizontalGroupShape(2, 3),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ],
@@ -529,78 +732,30 @@ class _StatBox extends StatelessWidget {
   }
 }
 
-double _monthFraction(int value, int a, int b) {
-  final int max = a > b ? a : b;
-  if (max <= 0) return 0.02;
-  return (value / max).clamp(0.02, 1.0);
-}
+class _BulletLine extends StatelessWidget {
+  const _BulletLine(this.text);
 
-class _MonthBar extends StatelessWidget {
-  const _MonthBar({
-    required this.label,
-    required this.value,
-    required this.fraction,
-    required this.color,
-  });
-
-  final String label;
-  final int value;
-  final double fraction;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label,
-            style:
-                const TextStyle(fontSize: 12, color: AppColors.textTertiary)),
-        const SizedBox(height: 6),
-        Text(Format.rupiah(value),
-            style: TextStyle(
-                fontSize: 17, fontWeight: FontWeight.w800, color: color)),
-        const SizedBox(height: 6),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(999),
-          child: LinearProgressIndicator(
-            value: fraction,
-            minHeight: 6,
-            backgroundColor: AppColors.surfaceMuted,
-            color: color,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _InsightLine extends StatelessWidget {
-  const _InsightLine({required this.icon, required this.text});
-
-  final IconData icon;
   final String text;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: AppCard(
-        padding: const EdgeInsets.all(15),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, size: 18, color: AppColors.primary),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(text,
-                  style: const TextStyle(
-                      fontSize: 13.5,
-                      height: 1.45,
-                      color: AppColors.textSecondary)),
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('• ', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.textSecondary,
+                height: 1.4,
+              ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

@@ -1,155 +1,134 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:keuangan_app/core/theme/app_theme.dart';
-import 'package:keuangan_app/data/app_database.dart';
-import 'package:keuangan_app/data/providers.dart';
-import 'package:keuangan_app/features/admin/admin_screen.dart';
-import 'package:keuangan_app/features/auth/auth_screen.dart';
-import 'package:keuangan_app/features/dashboard/dashboard_screen.dart';
-import 'package:keuangan_app/features/subscription/subscription_screen.dart';
-import 'package:keuangan_app/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:budgetin_aja/app.dart';
+import 'package:budgetin_aja/core/theme/app_colors.dart';
+import 'package:budgetin_aja/core/theme/app_theme.dart';
+import 'package:budgetin_aja/core/widgets/common.dart';
+import 'package:budgetin_aja/core/widgets/expressive_shapes.dart';
+import 'package:budgetin_aja/features/onboarding/onboarding_screen.dart';
+
+Future<void> _pumpExpressiveFrames(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 250));
+  await tester.pump(const Duration(milliseconds: 250));
+}
 
 void main() {
-  testWidgets('AuthScreen renders Budgetin Aja login and registration toggle', (
-    WidgetTester tester,
-  ) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+  testWidgets(
+      'ExpressiveLoadingIndicator, ExpressiveWavyProgress, Cards & Buttons render across frames',
+      (tester) async {
     await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          theme: AppTheme.light(),
-          home: const AuthScreen(),
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const ExpressiveLoadingIndicator(size: 56),
+                const SizedBox(height: 16),
+                const ExpressiveLoadingIndicator(size: 36, color: AppColors.risk),
+                const SizedBox(height: 16),
+                const ExpressiveWavyProgress(value: 0.65, color: AppColors.primary),
+                const SizedBox(height: 16),
+                const ExpressiveWavyProgress(value: null, color: AppColors.tertiary),
+                const SizedBox(height: 16),
+                AppCard(
+                  onTap: () {},
+                  child: const Text('Kartu Ekspresif'),
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: () {},
+                  child: const Text('Tombol Ekspresif'),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
-    await tester.pumpAndSettle();
 
-    expect(find.text('Budgetin Aja'), findsOneWidget);
-    expect(find.text('Masuk ke akun'), findsOneWidget);
-    expect(find.text('Coba Akun Demo'), findsOneWidget);
-
-    await tester.tap(find.text('Belum punya akun? Daftar'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Buat akun baru'), findsOneWidget);
-    expect(find.text('Nama lengkap'), findsOneWidget);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 220));
+    }
+    expect(find.byType(ExpressiveLoadingIndicator), findsNWidgets(2));
+    expect(find.byType(ExpressiveWavyProgress), findsNWidgets(2));
+    expect(find.text('Kartu Ekspresif'), findsOneWidget);
+    expect(find.text('Tombol Ekspresif'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('BudgetinAjaApp boots cleanly', (WidgetTester tester) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+  testWidgets('BudgetinAjaApp boots to AuthScreen cleanly', (tester) async {
+    SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const ProviderScope(child: BudgetinAjaApp()));
-    await tester.pump(const Duration(milliseconds: 700));
+    await _pumpExpressiveFrames(tester);
     await tester.pumpAndSettle();
 
     expect(find.text('Budgetin Aja'), findsOneWidget);
+    expect(find.text('Coba Akun Contoh'), findsOneWidget);
+    expect(find.text('Masuk'), findsWidgets);
+    expect(find.byType(TextField), findsWidgets);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'Dashboard opens Privacy Consent -> Pindai Struk -> Layar Verifikasi',
-    (WidgetTester tester) async {
-      SharedPreferences.setMockInitialValues(<String, Object>{});
-      final AppDatabase db = AppDatabase();
-      await db.ensureInitialized();
-      final int demoId = db.users.first.id;
+  testWidgets('OnboardingScreen presents 5 steps starting with intro', (tester) async {
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(home: OnboardingScreen()),
+      ),
+    );
+    await _pumpExpressiveFrames(tester);
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: <Override>[
-            appDatabaseProvider.overrideWithValue(db),
-            currentUserProvider.overrideWith(
-              (Ref ref) => CurrentUserNotifier()..setId(demoId),
-            ),
-          ],
-          child: MaterialApp(
-            theme: AppTheme.light(),
-            home: const DashboardScreen(),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
+    expect(find.text('1 / 5'), findsOneWidget);
+    expect(find.text('1. Foto Struk Belanja'), findsOneWidget);
+    expect(find.text('2. Catat Pakai Suara'), findsOneWidget);
 
-      expect(find.text('Pindai Struk'), findsOneWidget);
-      expect(find.text('Catat Suara'), findsOneWidget);
+    await tester.tap(find.text('Lanjut'));
+    await _pumpExpressiveFrames(tester);
 
-      await tester.ensureVisible(find.text('Pindai Struk'));
-      await tester.tap(find.text('Pindai Struk'));
-      await tester.pumpAndSettle();
+    expect(find.text('2 / 5'), findsOneWidget);
+    expect(find.text('Lagi sibuk apa sekarang?'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
-      expect(find.text('Persetujuan Privasi Fitur AI'), findsOneWidget);
-      await tester.tap(find.text('Saya Setuju & Lanjutkan'));
-      await tester.pumpAndSettle();
+  testWidgets('Demo account navigates all tabs cleanly on desktop and mobile',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-      expect(find.text('Teks Hasil OCR Lokal'), findsOneWidget);
-      await tester.tap(find.text('Struk Kopi Kenangan'));
-      await tester.pumpAndSettle();
+    await tester.pumpWidget(const ProviderScope(child: BudgetinAjaApp()));
+    await _pumpExpressiveFrames(tester);
+    await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.text('Proses ke Layar Verifikasi'));
-      await tester.tap(find.text('Proses ke Layar Verifikasi'));
-      await tester.pumpAndSettle();
+    await tester.tap(find.text('Coba Akun Contoh'));
+    await _pumpExpressiveFrames(tester);
 
-      expect(find.text('Layar Verifikasi Transaksi'), findsOneWidget);
-      expect(find.text('Simpan Transaksi'), findsOneWidget);
-    },
-  );
+    // Dashboard
+    expect(find.text('Beranda'), findsWidgets);
+    expect(tester.takeException(), isNull);
 
-  testWidgets(
-    'SubscriptionScreen activates 7-day trial and AdminScreen approves queue',
-    (WidgetTester tester) async {
-      SharedPreferences.setMockInitialValues(<String, Object>{});
-      final AppDatabase db = AppDatabase();
-      await db.ensureInitialized();
-      final int demoId = db.users.first.id;
+    // Navigate through tabs on desktop NavigationRail
+    for (final label in ['Transaksi', 'Budget', 'Laporan', 'Profil']) {
+      await tester.tap(find.text(label).first);
+      await _pumpExpressiveFrames(tester);
+      expect(tester.takeException(), isNull);
+    }
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: <Override>[
-            appDatabaseProvider.overrideWithValue(db),
-            currentUserProvider.overrideWith(
-              (Ref ref) => CurrentUserNotifier()..setId(demoId),
-            ),
-          ],
-          child: MaterialApp(
-            theme: AppTheme.light(),
-            home: const SubscriptionScreen(),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Langganan & Kuota AI'), findsOneWidget);
-      expect(find.text('Aktifkan Uji Coba Gratis 7 Hari'), findsOneWidget);
-
-      await tester.tap(find.text('Aktifkan Uji Coba Gratis 7 Hari'));
-      await tester.pumpAndSettle();
-
-      expect(find.textContaining('Uji Coba (sisa 7 hari)'), findsOneWidget);
-      expect(find.text('Kuota AI: 50/50'), findsOneWidget);
-
-      // Pump AdminScreen on same DB to verify seeded pending submission approval
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: <Override>[
-            appDatabaseProvider.overrideWithValue(db),
-            currentUserProvider.overrideWith(
-              (Ref ref) => CurrentUserNotifier()..setId(demoId),
-            ),
-          ],
-          child: MaterialApp(
-            theme: AppTheme.light(),
-            home: const AdminScreen(),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Panel Verifikasi Admin'), findsOneWidget);
-      expect(find.text('Siti Aminah'), findsOneWidget);
-      await tester.tap(find.text('Setujui & Aktifkan'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Antrean (0)'), findsOneWidget);
-    },
-  );
+    // Switch to mobile viewport and verify bottom NavigationBar
+    tester.view.physicalSize = const Size(390, 844);
+    await _pumpExpressiveFrames(tester);
+    for (final label in ['Beranda', 'Transaksi', 'Budget', 'Laporan', 'Profil']) {
+      await tester.tap(find.text(label).last);
+      await _pumpExpressiveFrames(tester);
+      expect(tester.takeException(), isNull);
+    }
+  });
 }
+

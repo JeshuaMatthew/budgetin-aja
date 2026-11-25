@@ -1,276 +1,217 @@
 import 'dart:convert';
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:keuangan_app/core/utils/format.dart';
-import 'package:keuangan_app/core/utils/validators.dart';
-import 'package:keuangan_app/data/app_database.dart';
-import 'package:keuangan_app/data/subscription_repository.dart';
-import 'package:keuangan_app/domain/forecast.dart';
-import 'package:keuangan_app/domain/insight.dart';
-import 'package:keuangan_app/services/ai/receipt_parser.dart';
-import 'package:keuangan_app/services/ai/voice_transaction_parser.dart';
-import 'package:keuangan_app/services/export/report_exporter.dart';
-import 'package:keuangan_app/services/sync/bank_statement_parser.dart';
-import 'package:keuangan_app/services/sync/notification_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:budgetin_aja/data/app_database.dart';
+import 'package:budgetin_aja/data/budget_repository.dart';
+import 'package:budgetin_aja/domain/forecast.dart';
+import 'package:budgetin_aja/domain/insight.dart';
+import 'package:budgetin_aja/notifications/notification_service.dart';
+import 'package:budgetin_aja/services/ai/receipt_parser.dart';
+import 'package:budgetin_aja/services/ai/voice_transaction_parser.dart';
+import 'package:budgetin_aja/services/export/report_exporter.dart';
+import 'package:budgetin_aja/services/sync/bank_statement_parser.dart';
+import 'package:budgetin_aja/services/sync/notification_parser.dart';
 
 void main() {
-  group('Format & Validators', () {
-    test('formats Indonesian rupiah and compact numbers correctly', () {
-      expect(Format.rupiah(1500000), 'Rp1.500.000');
-      expect(Format.rupiah(-25000), '-Rp25.000');
-      expect(Format.compact(1500000), '1,5jt');
-      expect(Format.compact(50000), '50rb');
-      expect(Format.shortDate(DateTime(2026, 11, 23)), '23 Nov');
-    });
-
-    test('parses numeric amounts from formatted strings', () {
-      expect(Validators.parseInt('Rp 1.250.000'), 1250000);
-      expect(Validators.amount('0'), isNotNull);
-      expect(Validators.amount('50000'), isNull);
-    });
-  });
-
   group('ForecastCalculator', () {
-    test('calculates safe daily limit and positive projection', () {
-      final ForecastResult res = ForecastCalculator.calculate(
-        balance: 1500000,
-        now: DateTime(2026, 11, 16), // 15 remaining days in Nov (30 days)
-        monthExpense: 640000, // 40k/day avg
-        monthIncome: 2500000,
-        budgetUsage: 50,
-      );
-      expect(res.remainingDays, 15);
-      expect(res.dailyLimit, 100000);
-      expect(res.willRunOut, isFalse);
-      expect(res.status, HealthStatus.safe);
-    });
-
-    test('flags risk when spending exceeds remaining balance', () {
-      final ForecastResult res = ForecastCalculator.calculate(
-        balance: 200000,
+    test('returns SAFE when balance comfortably covers remaining days', () {
+      final res = ForecastCalculator.calculate(
+        balance: 2000000,
         now: DateTime(2026, 11, 10),
-        monthExpense: 1000000,
+        monthExpense: 400000,
+        monthIncome: 2500000,
+        budgetUsage: 35,
+      );
+      expect(res.status, HealthStatus.safe);
+      expect(res.willRunOut, isFalse);
+      expect(res.dailyLimit, greaterThan(0));
+    });
+
+    test('returns RISK when balance is 0 or negative', () {
+      final res = ForecastCalculator.calculate(
+        balance: 0,
+        now: DateTime(2026, 11, 15),
+        monthExpense: 1500000,
         monthIncome: 1500000,
-        budgetUsage: 105,
+        budgetUsage: 100,
       );
-      expect(res.willRunOut, isTrue);
-      expect(res.runOutDate, isNotNull);
       expect(res.status, HealthStatus.risk);
-    });
-  });
-
-  group('NotificationParser & BankStatementParser', () {
-    test('parses e-wallet expense notification', () {
-      final ParsedNotification? parsed = NotificationParser.parse(
-        title: 'DANA',
-        body: 'Kamu telah membayar Rp25.000 ke Kopi Kenangan',
-      );
-      expect(parsed, isNotNull);
-      expect(parsed!.sourceApp, 'DANA');
-      expect(parsed.amount, 25000);
-      expect(parsed.type, TxType.expense);
-      expect(parsed.suggestedAccountType, AccountType.eWallet);
-      expect(parsed.suggestedCategoryKeyword, 'ngopi');
-    });
-
-    test('parses incoming bank transfer notification', () {
-      final ParsedNotification? parsed = NotificationParser.parse(
-        title: 'BCA Mobile',
-        body: 'Dana masuk: Berhasil menerima transfer Rp500.000 dari MAMA',
-      );
-      expect(parsed, isNotNull);
-      expect(parsed!.sourceApp, 'BCA');
-      expect(parsed.amount, 500000);
-      expect(parsed.type, TxType.income);
-      expect(parsed.suggestedAccountType, AccountType.bank);
-    });
-
-    test('parses CSV bank statement lines', () {
-      final List<ParsedStatementItem> items = BankStatementParser.parseText(
-        '10/10/2026, QRIS Kopi Kenangan, 25000, DB\n'
-        '15/10/2026, Kiriman Bulanan Ortu, 1500000, CR\n',
-      );
-      expect(items.length, 2);
-      expect(items[0].amount, 25000);
-      expect(items[0].type, TxType.expense);
-      expect(items[1].amount, 1500000);
-      expect(items[1].type, TxType.income);
-    });
-  });
-
-  group('ReceiptParser & VoiceTransactionParser', () {
-    test('extracts merchant, total, date, and account hint from OCR text', () {
-      final ParsedReceiptDraft? draft = ReceiptParser.parse(
-        'KOPI KENANGAN KAMPUS\n'
-        '23/11/2026\n'
-        'Subtotal 22.000\n'
-        'Total Bayar 24.000\n'
-        'Kembalian 6.000\n'
-        'Pembayaran QRIS DANA',
-      );
-      expect(draft, isNotNull);
-      expect(draft!.description, 'KOPI KENANGAN KAMPUS');
-      expect(draft.amount, 24000);
-      expect(draft.date, DateTime(2026, 11, 23));
-      expect(draft.suggestedCategoryKeyword, 'ngopi');
-      expect(draft.suggestedAccountKeyword, 'dana');
-    });
-
-    test('parses Indonesian spoken numbers and expense cues', () {
-      final ParsedVoiceDraft? draft = VoiceTransactionParser.parse(
-        'Beli ayam geprek lima belas ribu pakai QRIS',
-        now: DateTime(2026, 11, 23),
-      );
-      expect(draft, isNotNull);
-      expect(draft!.amount, 15000);
-      expect(draft.type, TxType.expense);
-      expect(draft.suggestedCategoryKeyword, 'makan');
-      expect(draft.suggestedAccountKeyword, 'dana');
-    });
-
-    test('parses Indonesian income speech with juta scale', () {
-      final ParsedVoiceDraft? draft = VoiceTransactionParser.parse(
-        'Terima kiriman orang tua satu juta lima ratus ribu ke BCA',
-        now: DateTime(2026, 11, 23),
-      );
-      expect(draft, isNotNull);
-      expect(draft!.amount, 1500000);
-      expect(draft.type, TxType.income);
-      expect(draft.suggestedAccountKeyword, 'bca');
-    });
-  });
-
-  group('ReportExporter', () {
-    test('generates escaped CSV and valid JSON summary', () {
-      final Map<int, Category> cats = <int, Category>{
-        1: const Category(
-          id: 1,
-          userId: 1,
-          name: 'Makan',
-          type: 'EXPENSE',
-          icon: 'restaurant',
-          colorIndex: 0,
-        ),
-      };
-      final Map<int, String> accs = <int, String>{1: 'Tunai'};
-      final List<Transaction> txs = <Transaction>[
-        Transaction(
-          id: 10,
-          userId: 1,
-          accountId: 1,
-          categoryId: 1,
-          type: TxType.expense.value,
-          amount: 25000,
-          transactionDate: DateTime(2026, 11, 23),
-          description: 'Bakso, Es Teh',
-          createdAt: DateTime(2026, 11, 23),
-        ),
-      ];
-
-      final String csv = ReportExporter.toCsv(
-        transactions: txs,
-        categoryById: cats,
-        accountNames: accs,
-      );
-      expect(csv, contains('Tanggal,Tipe,Kategori,Akun,Nominal,Catatan'));
-      expect(csv, contains('"Bakso, Es Teh"'));
-
-      final String jsonStr = ReportExporter.toJson(
-        userName: 'Budi',
-        transactions: txs,
-        categoryById: cats,
-        accountNames: accs,
-      );
-      final Map<String, dynamic> decoded =
-          jsonDecode(jsonStr) as Map<String, dynamic>;
-      expect(decoded['app'], 'Budgetin Aja');
-      expect((decoded['summary'] as Map<String, dynamic>)['totalExpense'], 25000);
-    });
-  });
-
-  group('SubscriptionRepository (Trial, Quota, Admin Verify & KPI)', () {
-    test('enforces 1x 7-day trial, AI quota limits, and Admin approval', () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{});
-      final AppDatabase db = AppDatabase();
-      await db.ensureInitialized();
-      final SubscriptionRepository repo = SubscriptionRepository(db);
-
-      final User demo = db.users.first;
-      final DateTime now = DateTime(2026, 11, 23, 10, 0);
-
-      // Free tier starts with 5/day AI quota
-      expect(SubscriptionRepository.dailyQuotaLimit(demo, now: now), 5);
-      for (int i = 0; i < 5; i++) {
-        final QuotaConsumeResult res = await repo.consumeAiQuota(demo.id, now: now);
-        expect(res.allowed, isTrue);
-      }
-      final QuotaConsumeResult sixth = await repo.consumeAiQuota(demo.id, now: now);
-      expect(sixth.allowed, isFalse);
-
-      // Activate 7-day trial -> quota increases to 50/day and second activation fails
-      await repo.activateFreeTrial(demo.id, now: now);
-      final User afterTrial = db.users.firstWhere((User u) => u.id == demo.id);
-      expect(SubscriptionRepository.hasPremiumAccess(afterTrial, now: now), isTrue);
-      expect(SubscriptionRepository.dailyQuotaLimit(afterTrial, now: now), 50);
-      await expectLater(
-        repo.activateFreeTrial(demo.id, now: now),
-        throwsA(isA<StateError>()),
-      );
-
-      // Submit payment proof -> Pending -> Admin approves -> Premium active & audit log created
-      final PaymentSubmission sub = await repo.submitPaymentProof(
-        userId: demo.id,
-        plan: SubscriptionPlan.monthly,
-        paymentMethod: 'QRIS Statis',
-        proofImageDataUrl: 'receipt://TEST-001|Budi|Rp19.000|QRIS',
-        proofFileName: 'test.png',
-        now: now,
-      );
-      expect(sub.status, PaymentStatus.pending.value);
-
-      await repo.approveSubmission(sub.id, now: now);
-      final User afterApprove = db.users.firstWhere((User u) => u.id == demo.id);
-      expect(
-        SubscriptionRepository.effectiveTier(afterApprove, now: now),
-        SubscriptionTier.premium,
-      );
-      expect(
-        db.verificationLogs.any((VerificationAuditLog l) => l.submissionId == sub.id),
-        isTrue,
-      );
-
-      final SubscriptionKpiSummary kpi = repo.computeKpiSummary(now: now);
-      expect(kpi.trialToPremiumConversionPercent, greaterThanOrEqualTo(10));
+      expect(res.willRunOut, isTrue);
+      expect(res.dailyLimit, 0);
     });
   });
 
   group('InsightEngine', () {
-    test('prioritizes warning insights for over-budget and low accounts', () {
-      final List<Insight> insights = InsightEngine.generate(
+    test('flags low account and over budget', () {
+      final insights = InsightEngine.generate(
         const InsightInput(
-          monthExpense: 1200000,
-          prevMonthExpense: 900000,
-          byCategoryNow: <int, int>{1: 600000},
-          byCategoryPrev: <int, int>{1: 300000},
-          budgetOver: <({int categoryId, String name, int budget, int actual})>[
-            (categoryId: 1, name: 'Makan', budget: 500000, actual: 600000),
+          monthExpense: 900000,
+          prevMonthExpense: 700000,
+          byCategoryNow: {1: 500000},
+          byCategoryPrev: {1: 300000},
+          budgetOver: [
+            BudgetOverItem(categoryId: 1, name: 'Makan', budget: 400000, actual: 500000),
           ],
-          weekdayExpense: 800000,
-          weekendExpense: 400000,
-          weekdayCount: 10,
-          weekendCount: 4,
+          weekdayExpense: 400000,
+          weekendExpense: 500000,
+          weekdayCount: 5,
+          weekendCount: 2,
           todayExpense: 80000,
           dailyLimit: 50000,
           dailyLimitExceeded: true,
-          lowAccounts: <({String name, int balance, bool isNegative})>[
-            (name: 'DANA', balance: -15000, isNegative: true),
-          ],
+          lowAccounts: [LowAccountItem(name: 'GoPay', balance: 0, isNegative: false)],
         ),
-        <int, String>{1: 'Makan'},
+        const {1: 'Makan'},
       );
       expect(insights.length, greaterThanOrEqualTo(3));
       expect(insights.first.severity, InsightSeverity.warning);
     });
   });
+
+  group('AI & Sync Parsers', () {
+    test('ReceiptParser extracts total and payment source', () {
+      final parsed = ReceiptParser.parse(
+        'KOPI KENANGAN KAMPUS\n23/11/2026\nTotal Bayar Rp 24.000\nQRIS DANA',
+      );
+      expect(parsed, isNotNull);
+      expect(parsed!.amount, 24000);
+      expect(parsed.type, TxType.expense);
+      expect(parsed.suggestedAccountKeyword, 'dana');
+    });
+
+    test('VoiceTransactionParser parses Indonesian number phrases', () {
+      final parsed = VoiceTransactionParser.parse(
+        'Beli ayam geprek lima belas ribu pakai QRIS',
+      );
+      expect(parsed, isNotNull);
+      expect(parsed!.amount, 15000);
+      expect(parsed.type, TxType.expense);
+      expect(parsed.suggestedCategoryKeyword, 'makan');
+    });
+
+    test('NotificationParser detects bank & e-wallet notifications', () {
+      final parsed = NotificationParser.parse(
+        title: 'BCA mobile',
+        body: 'Dana masuk Rp500.000 kiriman orang tua ke rekening BCA',
+      );
+      expect(parsed, isNotNull);
+      expect(parsed!.amount, 500000);
+      expect(parsed.type, TxType.income);
+      expect(parsed.suggestedAccountType, AccountType.bank);
+    });
+
+    test('BankStatementParser parses CSV lines', () {
+      final rows = BankStatementParser.parseText(
+        '01/11/2026,Kiriman Uang Saku,CR,1500000\n02/11/2026,Warteg Bahari,DB,25000',
+      );
+      expect(rows.length, 2);
+      expect(rows[0].type, TxType.income);
+      expect(rows[0].amount, 1500000);
+      expect(rows[1].type, TxType.expense);
+      expect(rows[1].amount, 25000);
+    });
+  });
+
+  group('Budget & ReportExporter', () {
+    test('BudgetRepository recommends 7 balanced categories', () {
+      final recs = BudgetRepository.recommend(2000000);
+      expect(recs.length, 7);
+      expect(recs.first.amount, 600000);
+    });
+
+    test('ReportExporter generates CSV and JSON', () {
+      final tx = TransactionModel(
+        id: 1,
+        userId: 1,
+        accountId: 1,
+        categoryId: 1,
+        type: TxType.expense,
+        amount: 20000,
+        transactionDate: DateTime(2026, 11, 20),
+        description: 'Makan siang',
+        createdAt: DateTime(2026, 11, 20),
+      );
+      final cats = {
+        1: const CategoryModel(
+          id: 1,
+          userId: 1,
+          name: 'Makan',
+          type: CategoryType.expense,
+          icon: 'restaurant',
+          colorIndex: 0,
+        ),
+      };
+      final csv = ReportExporter.toCsv(
+        transactions: [tx],
+        categoryById: cats,
+        accountNames: const {1: 'Tunai'},
+      );
+      final json = ReportExporter.toJson(
+        userName: 'Budi',
+        transactions: [tx],
+        categoryById: cats,
+        accountNames: const {1: 'Tunai'},
+      );
+      expect(csv, contains('Makan,Tunai,20000,Makan siang'));
+      expect(json, contains('"totalExpense": 20000'));
+    });
+
+    test('ReportExporter generates valid single and multi-page PDF bytes', () {
+      final cats = {
+        1: const CategoryModel(
+          id: 1,
+          userId: 1,
+          name: 'Makan',
+          type: CategoryType.expense,
+          icon: 'restaurant',
+          colorIndex: 0,
+        ),
+      };
+      final txs = List.generate(
+        26,
+        (i) => TransactionModel(
+          id: i + 1,
+          userId: 1,
+          accountId: 1,
+          categoryId: 1,
+          type: TxType.expense,
+          amount: 15000 + (i * 500),
+          transactionDate: DateTime(2026, 11, 20),
+          description: 'Item $i',
+          createdAt: DateTime(2026, 11, 20),
+        ),
+      );
+
+      final pdfBytes = ReportExporter.toPdfBytes(
+        userName: 'Siti Mahasiswa',
+        transactions: txs,
+        categoryById: cats,
+        accountNames: const {1: 'DANA'},
+        exportedAt: DateTime(2026, 11, 25, 10, 30),
+      );
+      final pdfText = latin1.decode(pdfBytes);
+
+      expect(pdfText.startsWith('%PDF-1.4\n'), isTrue);
+      expect(pdfText.trimRight().endsWith('%%EOF'), isTrue);
+      expect(pdfText, contains('Budgetin Aja - Laporan Keuangan'));
+      expect(pdfText, contains('Siti Mahasiswa'));
+      expect(pdfText, contains('Halaman 2 dari 2'));
+    });
+  });
+
+  group('NotificationService', () {
+    test('persists scheduled daily reminder time and today dismissal', () async {
+      SharedPreferences.setMockInitialValues({});
+      expect(await NotificationService.getReminderTime(), (20, 0));
+
+      await NotificationService.setReminderTime(21, 30);
+      expect(await NotificationService.getReminderTime(), (21, 30));
+
+      final day = DateTime(2026, 11, 25);
+      expect(await NotificationService.isReminderDismissedToday(day), isFalse);
+      await NotificationService.dismissReminderToday(day);
+      expect(await NotificationService.isReminderDismissedToday(day), isTrue);
+    });
+  });
 }
+

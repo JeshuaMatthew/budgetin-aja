@@ -3,49 +3,63 @@ import 'package:flutter/material.dart';
 class AppColors {
   AppColors._();
 
-  static const Color background = Color(0xFFF6F7FB);
+  // Material 3 Expressive Tonal Surfaces (soft tinted canvas + layered containers)
+  static const Color background = Color(0xFFF4F6FF);
   static const Color surface = Color(0xFFFFFFFF);
-  static const Color surfaceMuted = Color(0xFFEEF1F6);
-  static const Color border = Color(0xFFE3E7F0);
+  static const Color surfaceContainerLow = Color(0xFFEEF1FF);
+  static const Color surfaceMuted = Color(0xFFE4E9FF);
+  static const Color surfaceContainerHigh = Color(0xFFD9E0FA);
+  static const Color border = Color(0xFFD4DCF5);
 
-  static const Color primary = Color(0xFF1F6FEB);
-  static const Color primarySoft = Color(0xFFEBF2FE);
+  // Expressive Primary, Secondary & Tertiary Color Roles
+  static const Color primary = Color(0xFF2855FF);
+  static const Color primaryDeep = Color(0xFF1534B8);
+  static const Color primarySoft = Color(0xFFDCE4FF);
+  static const Color onPrimaryContainer = Color(0xFF0A1D66);
 
-  static const Color textPrimary = Color(0xFF111827);
-  static const Color textSecondary = Color(0xFF4B5563);
-  static const Color textTertiary = Color(0xFF6B7280);
+  static const Color tertiary = Color(0xFF7B3FE4);
+  static const Color tertiarySoft = Color(0xFFEEE3FF);
+  static const Color onTertiaryContainer = Color(0xFF33106D);
 
-  static const Color income = Color(0xFF0E9F6E);
-  static const Color incomeSoft = Color(0xFFE7F7F1);
+  // Typography Hierarchy
+  static const Color textPrimary = Color(0xFF0E152B);
+  static const Color textSecondary = Color(0xFF434C6B);
+  static const Color textTertiary = Color(0xFF646F8F);
 
-  static const Color expense = Color(0xFFE02424);
-  static const Color expenseSoft = Color(0xFFFDECEC);
+  // Vibrant Semantic Financial States
+  static const Color income = Color(0xFF009A6B);
+  static const Color incomeSoft = Color(0xFFD1F7E9);
+  static const Color onIncomeContainer = Color(0xFF024430);
 
-  static const Color safe = Color(0xFF0E9F6E);
-  static const Color safeSoft = Color(0xFFE7F7F1);
+  static const Color expense = Color(0xFFE11D48);
+  static const Color expenseSoft = Color(0xFFFFE4EA);
+  static const Color onExpenseContainer = Color(0xFF730A23);
 
-  static const Color warning = Color(0xFFD97706);
-  static const Color warningSoft = Color(0xFFFEF3C7);
+  static const Color safe = Color(0xFF009A6B);
+  static const Color safeSoft = Color(0xFFD1F7E9);
 
-  static const Color risk = Color(0xFFE02424);
-  static const Color riskSoft = Color(0xFFFDECEC);
+  static const Color warning = Color(0xFFE06D06);
+  static const Color warningSoft = Color(0xFFFFEBD2);
+  static const Color onWarningContainer = Color(0xFF5E2B00);
 
-  static const List<Color> palette = <Color>[
-    Color(0xFF1F6FEB),
-    Color(0xFF0E9F6E),
-    Color(0xFF7C3AED),
-    Color(0xFFD97706),
-    Color(0xFFEC4899),
+  static const Color risk = Color(0xFFE11D48);
+  static const Color riskSoft = Color(0xFFFFE4EA);
+
+  static const List<Color> palette = [
+    Color(0xFF2855FF),
+    Color(0xFF009A6B),
+    Color(0xFF7B3FE4),
+    Color(0xFFE06D06),
+    Color(0xFFDB2777),
     Color(0xFF0891B2),
-    Color(0xFF64748B),
+    Color(0xFF5B6587),
     Color(0xFFEA580C),
-    Color(0xFF2563EB),
+    Color(0xFF4F46E5),
     Color(0xFF059669),
   ];
 
   static Color colorAt(int index) {
-    if (palette.isEmpty) return primary;
-    final int safeIndex = index < 0 ? 0 : index % palette.length;
+    final safeIndex = index < 0 ? 0 : index % palette.length;
     return palette[safeIndex];
   }
 }

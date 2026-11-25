@@ -1,8 +1,5 @@
-import 'dart:convert';
-
-import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
+import '../services/firebase/firebase_bridge.dart';
 import 'app_database.dart';
 import 'default_categories.dart';
 
@@ -10,111 +7,166 @@ class AuthRepository {
   AuthRepository(this._db);
 
   final AppDatabase _db;
-  static const String _sessionKey = 'mahasiswaku_session_user_id';
-
-  String _hash(String password) =>
-      sha256.convert(utf8.encode(password)).toString();
+  static const String _sessionKey = 'budgetin_aja_session_user_id';
+  static const String _legacySessionKey = 'mahasiswaku_session_user_id';
 
   Future<int?> restoreSession() async {
     await _db.ensureInitialized();
     try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      final int? id = prefs.getInt(_sessionKey);
+      final prefs = await SharedPreferences.getInstance();
+      final id = prefs.getInt(_sessionKey) ?? prefs.getInt(_legacySessionKey);
       if (id == null) return null;
-      final bool exists = _db.users.any((User u) => u.id == id);
-      return exists ? id : null;
+      return _db.users.any((u) => u.id == id) ? id : null;
     } catch (_) {
       return null;
     }
   }
 
-  Future<void> _saveSession(int userId) async {
+  Future<void> saveSession(int userId) async {
     try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final prefs = await SharedPreferences.getInstance();
       await prefs.setInt(_sessionKey, userId);
-    } catch (_) {
-      // ignore
-    }
+    } catch (_) {}
   }
 
   Future<void> clearSession() async {
     try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_sessionKey);
-    } catch (_) {
-      // ignore
+      await prefs.remove(_legacySessionKey);
+    } catch (_) {}
+    try {
+      await FirebaseBridge.signOut();
+    } catch (_) {}
+  }
+
+  void _ensureDefaultAccountAndCategories(int userId, DateTime now) {
+    final hasAcc = _db.accounts.any((a) => a.userId == userId);
+    if (!hasAcc) {
+      _db.accounts.add(
+        AccountModel(
+          id: _db.nextId('accounts'),
+          userId: userId,
+          name: 'Tunai',
+          type: AccountType.cash.code,
+          openingBalance: 0,
+          createdAt: now,
+        ),
+      );
+    }
+    final hasCat = _db.categories.any((c) => c.userId == userId);
+    if (!hasCat) {
+      for (final spec in kDefaultCategories) {
+        _db.categories.add(
+          CategoryModel(
+            id: _db.nextId('categories'),
+            userId: userId,
+            name: spec.name,
+            type: spec.type,
+            icon: spec.icon,
+            colorIndex: spec.colorIndex,
+          ),
+        );
+      }
     }
   }
 
-  Future<User> register({
+  Future<AppUser> signInOrLinkFirebaseUser(FirebaseAuthUserInfo fbUser) async {
+    await _db.ensureInitialized();
+    final normalizedEmail = fbUser.email.trim().toLowerCase();
+    var idx = _db.users.indexWhere((u) => u.firebaseUid == fbUser.uid);
+    if (idx == -1 && normalizedEmail.isNotEmpty) {
+      idx = _db.users.indexWhere((u) => u.email.toLowerCase() == normalizedEmail);
+    }
+
+    final now = DateTime.now();
+    late AppUser user;
+    if (idx != -1) {
+      user = _db.users[idx].copyWith(
+        firebaseUid: fbUser.uid,
+        name: fbUser.displayName.isNotEmpty ? fbUser.displayName : _db.users[idx].name,
+      );
+      _db.users[idx] = user;
+    } else {
+      user = AppUser(
+        id: _db.nextId('users'),
+        firebaseUid: fbUser.uid,
+        name: fbUser.displayName.isNotEmpty ? fbUser.displayName : 'Mahasiswa Budgetin Aja',
+        email: normalizedEmail.isNotEmpty ? normalizedEmail : '${fbUser.uid}@firebase.local',
+        passwordHash: '',
+        onboarded: false,
+        monthlyIncome: 0,
+        moneySources: const [],
+        financialGoals: const [],
+        dailyReminder: true,
+        reminderHour: 20,
+        reminderMinute: 0,
+        privacyConsentAccepted: false,
+        subscriptionTier: SubscriptionTier.free.code,
+        trialUsed: false,
+        aiQuotaUsedToday: 0,
+        createdAt: now,
+      );
+      _db.users.add(user);
+      _ensureDefaultAccountAndCategories(user.id, now);
+    }
+
+    _db.persist(triggerCloudSync: false);
+    await saveSession(user.id);
+    return user;
+  }
+
+  Future<AppUser> register({
     required String name,
     required String email,
     required String password,
   }) async {
     await _db.ensureInitialized();
-    final String normalizedEmail = email.trim().toLowerCase();
-    final bool duplicate = _db.users
-        .any((User u) => u.email.toLowerCase() == normalizedEmail);
-    if (duplicate) {
-      throw 'Email sudah terdaftar. Silakan masuk.';
+    final normalizedEmail = email.trim().toLowerCase();
+    if (_db.users.any((u) => u.email.toLowerCase() == normalizedEmail)) {
+      throw Exception('Email sudah terdaftar. Silakan masuk.');
     }
 
-    final DateTime now = DateTime.now();
-    final User user = User(
+    final now = DateTime.now();
+    final user = AppUser(
       id: _db.nextId('users'),
       name: name.trim(),
       email: normalizedEmail,
-      passwordHash: _hash(password),
+      passwordHash: hashPasswordSync(password),
       onboarded: false,
+      monthlyIncome: 0,
+      moneySources: const [],
+      financialGoals: const [],
+      dailyReminder: true,
+      reminderHour: 20,
+      reminderMinute: 0,
+      privacyConsentAccepted: false,
+      subscriptionTier: SubscriptionTier.free.code,
+      trialUsed: false,
+      aiQuotaUsedToday: 0,
       createdAt: now,
     );
     _db.users.add(user);
+    _ensureDefaultAccountAndCategories(user.id, now);
 
-    // Create default Tunai account
-    _db.accounts.add(
-      Account(
-        id: _db.nextId('accounts'),
-        userId: user.id,
-        name: 'Tunai',
-        type: AccountType.cash.value,
-        openingBalance: 0,
-        createdAt: now,
-      ),
-    );
-
-    // Seed default categories for user
-    for (final DefaultCategorySpec spec in kDefaultCategories) {
-      _db.categories.add(
-        Category(
-          id: _db.nextId('categories'),
-          userId: user.id,
-          name: spec.name,
-          type: spec.type.value,
-          icon: spec.icon,
-          colorIndex: spec.colorIndex,
-        ),
-      );
-    }
-
-    await _db.persist();
-    await _saveSession(user.id);
+    _db.persist();
+    await saveSession(user.id);
     return user;
   }
 
-  Future<User> login({
+  Future<AppUser> login({
     required String email,
     required String password,
   }) async {
     await _db.ensureInitialized();
-    final String normalizedEmail = email.trim().toLowerCase();
-    final String hash = _hash(password);
-    final User? user = _db.users
-        .where((User u) => u.email.toLowerCase() == normalizedEmail)
-        .firstOrNull;
-    if (user == null || user.passwordHash != hash) {
-      throw 'Email atau password salah.';
+    final normalizedEmail = email.trim().toLowerCase();
+    final hash = hashPasswordSync(password);
+    final idx = _db.users.indexWhere((u) => u.email.toLowerCase() == normalizedEmail);
+    if (idx == -1 || _db.users[idx].passwordHash != hash) {
+      throw Exception('Email atau password salah.');
     }
-    await _saveSession(user.id);
+    final user = _db.users[idx];
+    await saveSession(user.id);
     return user;
   }
 
@@ -125,15 +177,18 @@ class AuthRepository {
   }) async {
     await _db.ensureInitialized();
     if (newPassword.length < 6) {
-      throw 'Password baru minimal 6 karakter.';
+      throw Exception('Password baru minimal 6 karakter.');
     }
-    final int idx = _db.users.indexWhere((User u) => u.id == userId);
-    if (idx == -1) throw 'Akun tidak ditemukan.';
-    final User current = _db.users[idx];
-    if (current.passwordHash != _hash(oldPassword)) {
-      throw 'Password lama tidak sesuai.';
+    final idx = _db.users.indexWhere((u) => u.id == userId);
+    if (idx == -1) throw Exception('Akun tidak ditemukan.');
+    final current = _db.users[idx];
+    if (current.isFirebaseBacked) {
+      throw Exception('Akun Google Sign-In dikelola langsung melalui akun Google.');
     }
-    _db.users[idx] = current.copyWith(passwordHash: _hash(newPassword));
-    await _db.persist();
+    if (current.passwordHash != hashPasswordSync(oldPassword)) {
+      throw Exception('Password lama tidak sesuai.');
+    }
+    _db.users[idx] = current.copyWith(passwordHash: hashPasswordSync(newPassword));
+    _db.persist();
   }
 }

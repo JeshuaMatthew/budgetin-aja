@@ -1,24 +1,20 @@
 import 'dart:math' as math;
-
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
-
+import '../../state/dashboard_providers.dart';
 import '../theme/app_colors.dart';
 import '../utils/format.dart';
+import 'expressive_shapes.dart';
 
 class CashFlowChart extends StatelessWidget {
   const CashFlowChart({
     super.key,
     required this.points,
-    this.from,
-    this.to,
-    this.height = 210,
+    this.height = 190,
     this.showLegend = true,
   });
 
-  final List<({DateTime day, int income, int expense})> points;
-  final DateTime? from;
-  final DateTime? to;
+  final List<DailyFlowPoint> points;
   final double height;
   final bool showLegend;
 
@@ -29,20 +25,19 @@ class CashFlowChart extends StatelessWidget {
         height: height,
         child: const Center(
           child: Text(
-            'Belum ada data cash flow bulan ini.',
+            'Belum ada keluar-masuk uang bulan ini.',
             style: TextStyle(fontSize: 13, color: AppColors.textTertiary),
           ),
         ),
       );
     }
 
-    int maxVal = 1000;
+    var maxVal = 1000.0;
     for (final p in points) {
-      maxVal = math.max(maxVal, math.max(p.income, p.expense));
+      maxVal = math.max(maxVal, math.max(p.income.toDouble(), p.expense.toDouble()));
     }
-    final double maxY = maxVal * 1.2;
-
-    final int step = points.length <= 8
+    final maxY = maxVal * 1.2;
+    final step = points.length <= 8
         ? 1
         : points.length <= 16
             ? 2
@@ -81,49 +76,35 @@ class CashFlowChart extends StatelessWidget {
               ),
               borderData: FlBorderData(show: false),
               titlesData: FlTitlesData(
-                topTitles: const AxisTitles(
-                  sideTitles: SideTitles(showTitles: false),
-                ),
-                rightTitles: const AxisTitles(
-                  sideTitles: SideTitles(showTitles: false),
-                ),
+                topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                 leftTitles: AxisTitles(
                   sideTitles: SideTitles(
                     showTitles: true,
-                    reservedSize: 54,
+                    reservedSize: 44,
                     interval: maxY / 4,
-                    getTitlesWidget: (double value, TitleMeta meta) {
-                      return Text(
-                        Format.compact(value),
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          color: AppColors.textTertiary,
-                        ),
-                      );
-                    },
+                    getTitlesWidget: (val, _) => Text(
+                      Format.compact(val),
+                      style: const TextStyle(fontSize: 10, color: AppColors.textTertiary),
+                    ),
                   ),
                 ),
                 bottomTitles: AxisTitles(
                   sideTitles: SideTitles(
                     showTitles: true,
-                    reservedSize: 24,
+                    reservedSize: 22,
                     interval: 1,
-                    getTitlesWidget: (double value, TitleMeta meta) {
-                      final int idx = value.round();
-                      if (idx < 0 || idx >= points.length) {
-                        return const SizedBox.shrink();
-                      }
-                      if (idx % step != 0 && idx != points.length - 1) {
+                    getTitlesWidget: (val, _) {
+                      final i = val.round();
+                      if (i < 0 || i >= points.length) return const SizedBox.shrink();
+                      if (i % step != 0 && i != points.length - 1) {
                         return const SizedBox.shrink();
                       }
                       return Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: Text(
-                          '${points[idx].day.day}',
-                          style: const TextStyle(
-                            fontSize: 10.5,
-                            color: AppColors.textTertiary,
-                          ),
+                          '${points[i].day.day}',
+                          style: const TextStyle(fontSize: 10, color: AppColors.textTertiary),
                         ),
                       );
                     },
@@ -132,41 +113,46 @@ class CashFlowChart extends StatelessWidget {
               ),
               lineTouchData: LineTouchData(
                 touchTooltipData: LineTouchTooltipData(
-                  getTooltipColor: (_) => AppColors.textPrimary,
-                  getTooltipItems: (List<LineBarSpot> spots) {
-                    return spots.map((LineBarSpot spot) {
-                      final bool isIncome = spot.barIndex == 0;
+                  getTooltipItems: (touchedSpots) {
+                    return touchedSpots.map((spot) {
+                      final idx = spot.x.round().clamp(0, points.length - 1);
+                      final p = points[idx];
+                      final isIncome = spot.barIndex == 0;
                       return LineTooltipItem(
-                        '${isIncome ? '+' : '-'}${Format.rupiah(spot.y)}',
+                        '${Format.shortDate(p.day)}\n${isIncome ? '+' : '-'}${Format.rupiah(spot.y)}',
                         const TextStyle(
                           color: Colors.white,
-                          fontWeight: FontWeight.w700,
                           fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
                         ),
                       );
                     }).toList();
                   },
                 ),
               ),
-              lineBarsData: <LineChartBarData>[
+              lineBarsData: [
                 LineChartBarData(
-                  spots: <FlSpot>[
-                    for (int i = 0; i < points.length; i++)
+                  spots: [
+                    for (var i = 0; i < points.length; i++)
                       FlSpot(i.toDouble(), points[i].income.toDouble()),
                   ],
+                  isCurved: true,
+                  curveSmoothness: 0.25,
+                  preventCurveOverShooting: true,
                   color: AppColors.income,
-                  barWidth: 2.5,
-                  isStrokeCapRound: true,
+                  barWidth: 2.8,
                   dotData: const FlDotData(show: false),
                 ),
                 LineChartBarData(
-                  spots: <FlSpot>[
-                    for (int i = 0; i < points.length; i++)
+                  spots: [
+                    for (var i = 0; i < points.length; i++)
                       FlSpot(i.toDouble(), points[i].expense.toDouble()),
                   ],
+                  isCurved: true,
+                  curveSmoothness: 0.25,
+                  preventCurveOverShooting: true,
                   color: AppColors.expense,
-                  barWidth: 2.5,
-                  isStrokeCapRound: true,
+                  barWidth: 2.8,
                   dotData: const FlDotData(show: false),
                 ),
               ],
@@ -195,13 +181,24 @@ class _LegendDot extends StatelessWidget {
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 6),
-        Text(
-          label,
-          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-        ),
+        Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
       ],
     );
   }
+}
+
+class DonutSegment {
+  const DonutSegment({
+    required this.id,
+    required this.label,
+    required this.amount,
+    required this.color,
+  });
+
+  final int id;
+  final String label;
+  final int amount;
+  final Color color;
 }
 
 class CategoryDonutChart extends StatelessWidget {
@@ -213,10 +210,10 @@ class CategoryDonutChart extends StatelessWidget {
     required this.centerTitle,
     required this.centerValue,
     required this.onSegmentSelected,
-    this.size = 180,
+    this.size = 175,
   });
 
-  final List<({int id, String label, int amount, Color color})> segments;
+  final List<DonutSegment> segments;
   final int total;
   final int? selectedId;
   final String centerTitle;
@@ -238,146 +235,135 @@ class CategoryDonutChart extends StatelessWidget {
       );
     }
 
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        final bool wide = constraints.maxWidth >= 420;
-        final Widget chart = SizedBox(
-          width: size,
-          height: size,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              PieChart(
-                PieChartData(
-                  sectionsSpace: segments.length > 1 ? 2 : 0,
-                  centerSpaceRadius: size * 0.30,
-                  pieTouchData: PieTouchData(
-                    touchCallback: (FlTouchEvent event, PieTouchResponse? res) {
-                      if (event is FlTapUpEvent &&
-                          res?.touchedSection != null) {
-                        final int idx =
-                            res!.touchedSection!.touchedSectionIndex;
-                        if (idx >= 0 && idx < segments.length) {
-                          onSegmentSelected(segments[idx].id);
-                        }
-                      }
-                    },
+    final chartWidget = SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          PieChart(
+            PieChartData(
+              sectionsSpace: segments.length > 1 ? 2 : 0,
+              centerSpaceRadius: size * 0.29,
+              pieTouchData: PieTouchData(
+                touchCallback: (event, response) {
+                  if (event is FlTapUpEvent &&
+                      response?.touchedSection != null) {
+                    final idx = response!.touchedSection!.touchedSectionIndex;
+                    if (idx >= 0 && idx < segments.length) {
+                      onSegmentSelected(segments[idx].id);
+                    }
+                  }
+                },
+              ),
+              sections: [
+                for (final s in segments)
+                  PieChartSectionData(
+                    value: s.amount.toDouble(),
+                    color: s.color,
+                    radius: selectedId == s.id ? 28 : 22,
+                    showTitle: false,
                   ),
-                  sections: <PieChartSectionData>[
-                    for (final s in segments)
-                      PieChartSectionData(
-                        color: s.color,
-                        value: s.amount.toDouble(),
-                        radius: selectedId == s.id ? 32 : 26,
-                        showTitle: false,
-                      ),
-                  ],
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  centerTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11.5, color: AppColors.textTertiary),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      centerTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.textTertiary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      centerValue,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 2),
+                Text(
+                  centerValue,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final legendWidget = Column(
+      children: segments.map((s) {
+        final selected = selectedId == s.id;
+        final pct = total == 0 ? 0.0 : (s.amount / total) * 100;
+        return InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => onSegmentSelected(s.id),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            decoration: BoxDecoration(
+              color: selected ? AppColors.surfaceMuted : Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: s.color,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    s.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? AppColors.textPrimary : AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+                Text(
+                  Format.percent(pct),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
           ),
         );
+      }).toList(),
+    );
 
-        final Widget legend = Column(
-          children: [
-            for (final s in segments)
-              InkWell(
-                onTap: () => onSegmentSelected(s.id),
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: selectedId == s.id
-                        ? AppColors.surfaceMuted
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 10,
-                        height: 10,
-                        decoration: BoxDecoration(
-                          color: s.color,
-                          borderRadius: BorderRadius.circular(3),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          s.label,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: selectedId == s.id
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: selectedId == s.id
-                                ? AppColors.textPrimary
-                                : AppColors.textSecondary,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        Format.percent(
-                          total == 0 ? 0 : (s.amount / total) * 100,
-                        ),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        );
-
-        if (wide) {
-          return Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 380) {
+          return Column(
             children: [
-              chart,
-              const SizedBox(width: 18),
-              Expanded(child: legend),
+              chartWidget,
+              const SizedBox(height: 14),
+              legendWidget,
             ],
           );
         }
-        return Column(
+        return Row(
           children: [
-            chart,
-            const SizedBox(height: 16),
-            legend,
+            chartWidget,
+            const SizedBox(width: 16),
+            Expanded(child: legendWidget),
           ],
         );
       },
@@ -401,8 +387,8 @@ class BudgetVsActualBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final double pct = budget == 0 ? 0 : (actual / budget) * 100;
-    final bool over = actual > budget;
+    final pct = budget == 0 ? 0.0 : (actual / budget) * 100;
+    final over = actual > budget;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -414,6 +400,8 @@ class BudgetVsActualBar extends StatelessWidget {
               Expanded(
                 child: Text(
                   label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
@@ -422,34 +410,32 @@ class BudgetVsActualBar extends StatelessWidget {
                 ),
               ),
               Text(
-                'Rp${Format.number(actual)} / Rp${Format.number(budget)}',
+                '${Format.rupiah(actual)} / ${Format.rupiah(budget)}',
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                   color: over ? AppColors.expense : AppColors.textSecondary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ],
           ),
           const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              value: (pct / 100).clamp(0.0, 1.0),
-              minHeight: 10,
-              backgroundColor: AppColors.surfaceMuted,
-              color: over ? AppColors.expense : color,
-            ),
+          ExpressiveWavyProgress(
+            value: (pct / 100).clamp(0.0, 1.0),
+            color: over ? AppColors.expense : color,
+            height: 13,
           ),
           const SizedBox(height: 6),
           Text(
             over
-                ? 'Melewati budget Rp${Format.number(actual - budget)} · ${Format.percent(pct)}'
-                : '${Format.percent(pct)} terpakai · sisa Rp${Format.number(budget - actual)}',
+                ? 'Kelewat ${Format.rupiah(actual - budget)} · ${Format.percent(pct)}'
+                : '${Format.percent(pct)} kepakai · sisa ${Format.rupiah(budget - actual)}',
             style: TextStyle(
               fontSize: 12,
               fontWeight: over ? FontWeight.w600 : FontWeight.w400,
               color: over ? AppColors.expense : AppColors.textTertiary,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
         ],
@@ -458,14 +444,26 @@ class BudgetVsActualBar extends StatelessWidget {
   }
 }
 
+class SimpleBarItem {
+  const SimpleBarItem({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final int value;
+  final Color color;
+}
+
 class SimpleBarChart extends StatelessWidget {
   const SimpleBarChart({
     super.key,
     required this.bars,
-    this.height = 180,
+    this.height = 175,
   });
 
-  final List<({String label, int value, Color color})> bars;
+  final List<SimpleBarItem> bars;
   final double height;
 
   @override
@@ -474,74 +472,65 @@ class SimpleBarChart extends StatelessWidget {
       return SizedBox(
         height: height,
         child: const Center(
-          child: Text(
-            'Belum ada data.',
-            style: TextStyle(fontSize: 13, color: AppColors.textTertiary),
-          ),
+          child: Text('Belum ada data.', style: TextStyle(color: AppColors.textTertiary)),
         ),
       );
     }
 
-    int maxVal = 1;
+    var maxVal = 1.0;
     for (final b in bars) {
-      maxVal = math.max(maxVal, b.value);
+      maxVal = math.max(maxVal, b.value.toDouble());
     }
+    final barMaxH = math.max(40.0, height - 52);
 
     return SizedBox(
       height: height,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          for (int i = 0; i < bars.length; i++)
+          for (var i = 0; i < bars.length; i++)
             Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    Text(
-                      bars[i].value == 0 ? '-' : Format.compact(bars[i].value),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textSecondary,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Text(
+                    bars[i].value == 0 ? '-' : Format.compact(bars[i].value),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    width: 32,
+                    height: bars[i].value == 0
+                        ? 5
+                        : math.max(8.0, (bars[i].value / maxVal) * barMaxH),
+                    decoration: BoxDecoration(
+                      color: bars[i].color,
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(12),
+                        bottom: Radius.circular(4),
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Container(
-                      height: bars[i].value == 0
-                          ? 4
-                          : math.max(
-                              6,
-                              (bars[i].value / maxVal) * (height - 52),
-                            ),
-                      constraints: const BoxConstraints(maxWidth: 42),
-                      decoration: BoxDecoration(
-                        color: bars[i].color,
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(8),
-                        ),
-                      ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    bars[i].label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: i == bars.length - 1 ? FontWeight.w700 : FontWeight.w500,
+                      color: i == bars.length - 1
+                          ? AppColors.textPrimary
+                          : AppColors.textTertiary,
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      bars[i].label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: i == bars.length - 1
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                        color: i == bars.length - 1
-                            ? AppColors.textPrimary
-                            : AppColors.textTertiary,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
         ],

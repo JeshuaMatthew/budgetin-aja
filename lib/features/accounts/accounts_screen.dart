@@ -1,70 +1,107 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
+import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/common.dart';
-import '../../core/widgets/transaction_tiles.dart';
+import '../../core/widgets/expressive_shapes.dart';
 import '../../data/app_database.dart';
-import '../../data/finance_repository.dart';
 import '../../data/providers.dart';
 
 class AccountsScreen extends ConsumerWidget {
   const AccountsScreen({super.key});
 
+  IconData _iconForType(String type) {
+    switch (AccountType.fromCode(type)) {
+      case AccountType.bank:
+        return Icons.account_balance_outlined;
+      case AccountType.ewallet:
+        return Icons.smartphone_outlined;
+      case AccountType.cash:
+      case AccountType.other:
+        return Icons.account_balance_wallet_outlined;
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final List<Account> accounts =
-        ref.watch(accountsProvider).valueOrNull ?? const <Account>[];
-    final List<AccountWithBalance> accountsWithBal =
-        ref.watch(accountsWithBalanceProvider).valueOrNull ??
-            const <AccountWithBalance>[];
-    final List<AccountWithBalance> lowAccounts =
-        accountsWithBal.where((a) => a.isLowOrDepleted).toList();
-    final AsyncValue<int> balance = ref.watch(totalBalanceProvider);
+    final accounts = ref.watch(accountsWithBalanceProvider);
+    final totalBalance = accounts.fold<int>(0, (sum, a) => sum + a.balance);
+    final lowAccounts = accounts.where((a) => a.isLowOrDepleted).toList();
+    final anyNegative = lowAccounts.any((a) => a.isNegative);
 
     return Scaffold(
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Akun & Wallet'),
+        title: const Text('Dompet & Rekening'),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.of(context).maybePop(),
+          onPressed: () => context.pop(),
+          icon: const Icon(Icons.arrow_back_rounded),
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => showAccountSheet(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Akun baru'),
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
+        onPressed: () => AccountSheet.show(context),
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('Tambah dompet', style: TextStyle(fontWeight: FontWeight.w700)),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 8, 18, 110),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
         children: [
-          AppCard(
-            color: AppColors.primarySoft,
-            borderColor: Colors.transparent,
-            child: Row(
+          Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [AppColors.primary, AppColors.tertiary],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(30),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x2E2855FF),
+                  blurRadius: 24,
+                  offset: Offset(0, 10),
+                ),
+              ],
+            ),
+            child: Stack(
               children: [
-                const Icon(Icons.account_balance_wallet_outlined,
-                    color: AppColors.primary),
-                const SizedBox(width: 14),
-                Expanded(
+                Positioned(
+                  right: -28,
+                  top: -28,
+                  child: ExpressiveScallopDecor(
+                    size: 132,
+                    lobes: 8,
+                    depth: 0.11,
+                    color: Colors.white.withAlpha(24),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(22),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Total saldo semua akun',
-                          style: TextStyle(
-                              fontSize: 12.5, color: AppColors.textSecondary)),
-                      const SizedBox(height: 4),
                       Text(
-                        Format.rupiah(balance.valueOrNull ?? 0),
+                        'Total saldo semua dompet',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          color: Colors.white.withAlpha(220),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        Format.rupiah(totalBalance),
                         style: const TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.textPrimary),
+                          fontSize: 32,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          letterSpacing: -0.9,
+                          fontFeatures: AppTheme.tabularFigures,
+                        ),
                       ),
                     ],
                   ),
@@ -72,444 +109,442 @@ class AccountsScreen extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(height: 16),
           if (lowAccounts.isNotEmpty) ...[
-            _AccountsWarningHeader(lowAccounts: lowAccounts),
-            const SizedBox(height: 14),
-          ],
-          if (accounts.isEmpty)
-            EmptyState(
-              title: 'Belum ada akun',
-              message:
-                  'Tambahkan sumber uangmu seperti tunai, rekening bank, '
-                  'atau e-wallet.',
-              actionLabel: 'Tambah akun',
-              onAction: () => showAccountSheet(context),
-              icon: Icons.account_balance_wallet_outlined,
-            )
-          else
-            for (final Account a in accounts)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _AccountCard(account: a),
-              ),
-          const SizedBox(height: 8),
-          AppCard(
-            color: AppColors.surface,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Tentang saldo',
-                    style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 8),
-                Text(
-                  'Saldo akun dihitung dari saldo awal yang kamu isi saat '
-                  'membuat akun, ditambah pemasukan, dikurangi pengeluaran '
-                  'yang tercatat pada akun tersebut.',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AccountsWarningHeader extends StatelessWidget {
-  const _AccountsWarningHeader({required this.lowAccounts});
-
-  final List<AccountWithBalance> lowAccounts;
-
-  @override
-  Widget build(BuildContext context) {
-    final bool hasNegative =
-        lowAccounts.any((AccountWithBalance a) => a.isNegative);
-    final Color color = hasNegative ? AppColors.risk : AppColors.warning;
-    final Color soft = hasNegative ? AppColors.riskSoft : AppColors.warningSoft;
-
-    return AppCard(
-      color: soft,
-      borderColor: color.withValues(alpha: 0.35),
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            hasNegative
-                ? Icons.error_outline_rounded
-                : Icons.warning_amber_rounded,
-            color: color,
-            size: 20,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  hasNegative
-                      ? 'Peringatan: Saldo Akun Minus'
-                      : 'Peringatan: Saldo Akun Habis',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: color,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  hasNegative
-                      ? 'Ada ${lowAccounts.length} akun dengan pengeluaran melebihi saldo. Segera sesuaikan pencatatan atau lakukan transfer/top-up.'
-                      : 'Ada ${lowAccounts.length} akun dengan saldo Rp0. Pastikan mengisi saldo sebelum digunakan.',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AccountCard extends ConsumerWidget {
-  const _AccountCard({required this.account});
-
-  final Account account;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final AccountType type = AccountType.fromValue(account.type);
-    return StreamBuilder<int>(
-      stream: ref
-          .watch(financeRepositoryProvider)
-          .watchAccountBalance(account.id),
-      builder: (BuildContext context, AsyncSnapshot<int> snap) {
-        final int v = snap.data ?? account.openingBalance;
-        final bool isNegative = v < 0;
-        final bool isDepleted = v == 0;
-        final Color? borderColor = isNegative
-            ? AppColors.risk.withValues(alpha: 0.4)
-            : isDepleted
-                ? AppColors.warning.withValues(alpha: 0.35)
-                : null;
-
-        return AppCard(
-          borderColor: borderColor,
-          onTap: () => showAccountSheet(context, edit: account),
-          child: Row(
-            children: [
-              CategoryAvatar(
-                icon: switch (type) {
-                  AccountType.cash => 'payments',
-                  AccountType.bank => 'account_balance',
-                  AccountType.eWallet => 'wallet',
-                  AccountType.other => 'crop_square',
-                },
-                colorIndex: switch (type) {
-                  AccountType.cash => 0,
-                  AccountType.bank => 1,
-                  AccountType.eWallet => 3,
-                  AccountType.other => 6,
-                },
-                size: 44,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(account.name,
-                        style: const TextStyle(
-                            fontSize: 15.5, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 3),
-                    Text(type.label,
-                        style: const TextStyle(
-                            fontSize: 12.5, color: AppColors.textTertiary)),
-                  ],
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
+            const SizedBox(height: 12),
+            AppCard(
+              backgroundColor: anyNegative ? AppColors.riskSoft : AppColors.warningSoft,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    Format.rupiah(v),
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: isNegative
-                          ? AppColors.risk
-                          : isDepleted
-                              ? AppColors.warning
-                              : AppColors.textPrimary,
+                  Icon(
+                    Icons.warning_amber_rounded,
+                    color: anyNegative ? AppColors.risk : AppColors.warning,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          anyNegative ? 'Ada saldo yang minus' : 'Ada saldo yang kosong',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          lowAccounts
+                              .map((a) => '${a.account.name} (${Format.rupiah(a.balance)})')
+                              .join(' · '),
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.textSecondary,
+                            fontFeatures: AppTheme.tabularFigures,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  if (isNegative || isDepleted) ...[
-                    const SizedBox(height: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 7, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: isNegative
-                            ? AppColors.riskSoft
-                            : AppColors.warningSoft,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: (isNegative ? AppColors.risk : AppColors.warning)
-                              .withValues(alpha: 0.35),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            isNegative
-                                ? Icons.error_outline_rounded
-                                : Icons.warning_amber_rounded,
-                            size: 11,
-                            color:
-                                isNegative ? AppColors.risk : AppColors.warning,
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            isNegative ? 'Minus' : 'Habis',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: isNegative
-                                  ? AppColors.risk
-                                  : AppColors.warning,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
                 ],
               ),
-            ],
+            ),
+          ],
+          const SizedBox(height: 14),
+          for (var i = 0; i < accounts.length; i++) ...[
+            Builder(
+              builder: (context) {
+                final item = accounts[i];
+                final badgeColor = item.isNegative ? AppColors.risk : AppColors.warning;
+                final badgeSoft = item.isNegative ? AppColors.riskSoft : AppColors.warningSoft;
+                return Padding(
+                  padding: EdgeInsets.only(bottom: i == accounts.length - 1 ? 0 : 6),
+                  child: AppCard(
+                    borderRadius: expressiveGroupRadius(
+                      i,
+                      accounts.length,
+                      outer: 28,
+                      inner: 10,
+                    ),
+                    onTap: () => AccountSheet.show(context, editAccount: item.account),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: Material(
+                            color: AppColors.primarySoft,
+                            shape: ContinuousRectangleBorder(
+                              borderRadius: BorderRadius.circular(32),
+                            ),
+                            child: Icon(
+                              _iconForType(item.account.type),
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      item.account.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 15.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  if (item.isNegative || item.isDepleted) ...[
+                                    const SizedBox(width: 8),
+                                    StatusBadge(
+                                      label: item.isNegative ? 'Minus' : 'Habis',
+                                      color: badgeColor,
+                                      softColor: badgeSoft,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${AccountType.fromCode(item.account.type).label} · Saldo awal ${Format.rupiah(item.account.openingBalance)}',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppColors.textTertiary,
+                                  fontFeatures: AppTheme.tabularFigures,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          Format.rupiah(item.balance),
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            fontFeatures: AppTheme.tabularFigures,
+                            color: item.isNegative
+                                ? AppColors.risk
+                                : item.isDepleted
+                                    ? AppColors.warning
+                                    : AppColors.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+          const SizedBox(height: 6),
+          const AppCard(
+            backgroundColor: AppColors.surfaceContainerLow,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.info_outline_rounded, color: AppColors.primary, size: 20),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Info saldo',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      SizedBox(height: 3),
+                      Text(
+                        'Saldo tiap dompet langsung ngitung otomatis dari saldo awal, uang masuk, dan pengeluaran yang kamu catat.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.textSecondary,
+                          height: 1.45,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }
 
-Future<void> showAccountSheet(BuildContext context, {Account? edit}) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (BuildContext context) => Padding(
-      padding:
-          EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: _AccountSheet(edit: edit),
-    ),
-  );
-}
+class AccountSheet extends ConsumerStatefulWidget {
+  const AccountSheet({super.key, this.editAccount});
 
-class _AccountSheet extends ConsumerStatefulWidget {
-  const _AccountSheet({this.edit});
+  final AccountModel? editAccount;
 
-  final Account? edit;
+  static Future<void> show(BuildContext context, {AccountModel? editAccount}) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (_) => AccountSheet(editAccount: editAccount),
+    );
+  }
 
   @override
-  ConsumerState<_AccountSheet> createState() => _AccountSheetState();
+  ConsumerState<AccountSheet> createState() => _AccountSheetState();
 }
 
-class _AccountSheetState extends ConsumerState<_AccountSheet> {
-  final GlobalKey<FormState> _key = GlobalKey<FormState>();
-  late final TextEditingController _name =
-      TextEditingController(text: widget.edit?.name ?? '');
-  late final TextEditingController _balance = TextEditingController(
-      text: widget.edit == null
-          ? ''
-          : Format.number(widget.edit!.openingBalance));
-  AccountType _type = AccountType.cash;
-  bool _busy = false;
+class _AccountSheetState extends ConsumerState<AccountSheet> {
+  late TextEditingController _nameCtrl;
+  late TextEditingController _balanceCtrl;
+  late AccountType _type;
+  bool _confirmDelete = false;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    if (widget.edit != null) {
-      _type = AccountType.fromValue(widget.edit!.type);
+    final edit = widget.editAccount;
+    if (edit != null) {
+      _nameCtrl = TextEditingController(text: edit.name);
+      _balanceCtrl = TextEditingController(text: '${edit.openingBalance}');
+      _type = AccountType.fromCode(edit.type);
+    } else {
+      _nameCtrl = TextEditingController();
+      _balanceCtrl = TextEditingController();
+      _type = AccountType.cash;
     }
   }
 
   @override
   void dispose() {
-    _name.dispose();
-    _balance.dispose();
+    _nameCtrl.dispose();
+    _balanceCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _save() async {
-    if (!(_key.currentState?.validate() ?? false)) return;
-    final int? userId = ref.read(currentUserProvider);
-    if (userId == null) return;
-    setState(() => _busy = true);
-    final repo = ref.read(financeRepositoryProvider);
-    try {
-      if (widget.edit != null) {
-        await repo.updateAccount(
-          widget.edit!.id,
-          name: _name.text,
-          type: _type,
-          openingBalance: Validators.parseInt(_balance.text) ?? 0,
-        );
-      } else {
-        await repo.addAccount(
-          userId,
-          name: _name.text,
-          type: _type,
-          openingBalance: Validators.parseInt(_balance.text) ?? 0,
-        );
-      }
-      if (!mounted) return;
-      Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-            content: Text(widget.edit != null
-                ? 'Akun diperbarui.'
-                : 'Akun ditambahkan.')),
-      );
-    } finally {
-      if (mounted) setState(() => _busy = false);
+  void _save() {
+    setState(() => _error = null);
+    final nameErr = Validators.requiredField(_nameCtrl.text, 'Nama');
+    if (nameErr != null) {
+      setState(() => _error = nameErr);
+      return;
     }
+    final balErr = Validators.requiredField(_balanceCtrl.text, 'Saldo awal');
+    if (balErr != null) {
+      setState(() => _error = balErr);
+      return;
+    }
+    final userId = ref.read(currentUserIdProvider);
+    if (userId == null) return;
+    final opening = Validators.parseAmountInt(_balanceCtrl.text) ?? 0;
+    final repo = ref.read(financeRepoProvider);
+
+    if (widget.editAccount != null) {
+      repo.updateAccount(
+        widget.editAccount!.id,
+        name: _nameCtrl.text,
+        type: _type,
+        openingBalance: opening,
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Dompet diperbarui.')),
+      );
+    } else {
+      repo.addAccount(
+        userId,
+        name: _nameCtrl.text,
+        type: _type,
+        openingBalance: opening,
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Dompet ditambahkan.')),
+      );
+    }
+    Navigator.of(context).pop();
   }
 
-  Future<void> _delete() async {
-    final Account? a = widget.edit;
-    if (a == null) return;
-    final bool hasTx = await ref
-        .read(financeRepositoryProvider)
-        .watchTransactions(
-          ref.read(currentUserProvider)!,
-          accountId: a.id,
-          limit: 1,
-        )
-        .first
-        .then((List<Transaction> l) => l.isNotEmpty);
-    if (!mounted) return;
-    final bool? ok = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('Hapus akun?'),
-        content: Text(hasTx
-            ? 'Akun ini punya riwayat transaksi. Menghapus akun akan '
-                'menghapus riwayat transaksinya juga.'
-            : 'Akun "${a.name}" akan dihapus.'),
-        actions: <Widget>[
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Batal')),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(
-                backgroundColor: AppColors.expense,
-                minimumSize: const Size(0, 44)),
-            child: const Text('Hapus'),
-          ),
-        ],
-      ),
+  void _delete() {
+    final edit = widget.editAccount;
+    if (edit == null) return;
+    ref.read(financeRepoProvider).deleteAccount(edit.id);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Dompet dihapus.')),
     );
-    if (ok != true || !mounted) return;
-    await ref.read(financeRepositoryProvider).deleteAccount(a.id);
-    if (mounted) Navigator.of(context).pop();
+    Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-      child: Form(
-        key: _key,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 44,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 16),
-                decoration: BoxDecoration(
-                  color: AppColors.border,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.edit != null ? 'Ubah akun' : 'Tambah akun',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                ),
-                if (widget.edit != null)
-                  IconButton(
-                    onPressed: _delete,
-                    icon: const Icon(Icons.delete_outline,
-                        color: AppColors.expense),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _name,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'Nama akun',
-                hintText: 'BCA, DANA, Tunai...',
-                prefixIcon: Icon(Icons.account_balance_wallet_outlined),
-              ),
-              validator: (String? v) => Validators.required(v, field: 'Nama'),
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _balance,
-              keyboardType: TextInputType.number,
-              inputFormatters: <TextInputFormatter>[
-                FilteringTextInputFormatter.digitsOnly,
-              ],
-              decoration: InputDecoration(
-                labelText: widget.edit != null
-                    ? 'Saldo awal (sesuai saat akun dibuat)'
-                    : 'Saldo awal',
-                hintText: 'Rp0',
-                prefixIcon: const Icon(Icons.payments_outlined),
-              ),
-              validator: (String? v) =>
-                  Validators.required(v, field: 'Saldo awal'),
-            ),
-            const SizedBox(height: 18),
-            Text('Jenis akun', style: Theme.of(context).textTheme.labelLarge),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              children: AccountType.values
-                  .map(
-                    (AccountType t) => ChoiceChip(
-                      label: Text(t.label),
-                      selected: _type == t,
-                      onSelected: (_) => setState(() => _type = t),
+    final edit = widget.editAccount;
+    final userId = ref.watch(currentUserIdProvider);
+    final hasTx = edit != null && userId != null
+        ? ref.read(financeRepoProvider).accountHasTransactions(userId, edit.id)
+        : false;
+
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          14,
+          20,
+          20 + MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SheetHandle(),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      edit != null ? 'Ubah Dompet' : 'Tambah Dompet',
+                      style: const TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                        letterSpacing: -0.3,
+                      ),
                     ),
-                  )
-                  .toList(),
-            ),
-            const SizedBox(height: 22),
-            FilledButton(
-              onPressed: _busy ? null : _save,
-              child: Text(widget.edit != null ? 'Simpan' : 'Tambah akun'),
-            ),
-          ],
+                  ),
+                  if (edit != null && !_confirmDelete)
+                    IconButton(
+                      onPressed: () => setState(() => _confirmDelete = true),
+                      icon: const Icon(Icons.delete_outline_rounded, color: AppColors.expense),
+                      tooltip: 'Hapus dompet',
+                    ),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded, color: AppColors.textTertiary),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (_confirmDelete && edit != null) ...[
+                const Text(
+                  'Hapus dompet ini?',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  hasTx
+                      ? 'Dompet ini punya riwayat transaksi. Kalau dihapus, catatan transaksinya ikut hilang ya.'
+                      : 'Dompet "${edit.name}" akan dihapus.',
+                  style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => setState(() => _confirmDelete = false),
+                        style: ButtonStyle(
+                          shape: expressiveHorizontalGroupShape(0, 2),
+                        ),
+                        child: const Text('Batal'),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: _delete,
+                        style: ButtonStyle(
+                          backgroundColor: const WidgetStatePropertyAll(AppColors.expense),
+                          shape: expressiveHorizontalGroupShape(1, 2),
+                        ),
+                        child: const Text('Hapus'),
+                      ),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                TextField(
+                  controller: _nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Nama dompet',
+                    hintText: 'Misal: BCA, DANA, Dompet Tunai...',
+                    prefixIcon: Icon(Icons.account_balance_wallet_outlined, size: 18),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _balanceCtrl,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  style: const TextStyle(fontFeatures: AppTheme.tabularFigures),
+                  decoration: InputDecoration(
+                    labelText: edit != null ? 'Saldo awal (waktu pertama kali ditambah)' : 'Saldo awal',
+                    hintText: '0',
+                    prefixIcon: const Icon(Icons.payments_outlined, size: 18),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Jenis dompet',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: AccountType.values.map((t) {
+                    final selected = _type == t;
+                    return ChoiceChip(
+                      label: Text(t.label),
+                      selected: selected,
+                      onSelected: (_) => setState(() => _type = t),
+                      selectedColor: AppColors.primarySoft,
+                      labelStyle: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: selected ? AppColors.primary : AppColors.textSecondary,
+                      ),
+                    );
+                  }).toList(),
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    _error!,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.expense,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 18),
+                FilledButton(
+                  onPressed: _save,
+                  child: Text(edit != null ? 'Simpan' : 'Tambah Dompet'),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );

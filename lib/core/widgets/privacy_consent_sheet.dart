@@ -1,148 +1,126 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import '../../data/app_database.dart';
-import '../../data/providers.dart';
 import '../theme/app_colors.dart';
 import 'common.dart';
 
-Future<bool> ensurePrivacyConsentAccepted(
-  BuildContext context,
-  WidgetRef ref,
-  User user,
-) async {
-  if (user.privacyConsentAccepted) return true;
+class PrivacyConsentSheet extends StatelessWidget {
+  const PrivacyConsentSheet({super.key});
 
-  final bool? accepted = await showModalBottomSheet<bool>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (BuildContext ctx) => const _PrivacyConsentSheet(),
-  );
-
-  if (accepted == true) {
-    await ref
-        .read(subscriptionRepositoryProvider)
-        .acceptPrivacyConsent(user.id);
-    return true;
+  static Future<bool> show(BuildContext context) async {
+    final res = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (_) => const PrivacyConsentSheet(),
+    );
+    return res ?? false;
   }
-  return false;
-}
-
-class _PrivacyConsentSheet extends StatelessWidget {
-  const _PrivacyConsentSheet();
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: 44,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 16),
-              decoration: BoxDecoration(
-                color: AppColors.border,
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
-          ),
-          Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: AppColors.primarySoft,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  Icons.shield_outlined,
-                  color: AppColors.primary,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Persetujuan Privasi Fitur AI',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 2),
-                    const Text(
-                      'Transparansi pemrosesan struk & suara',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          const AppCard(
-            color: AppColors.background,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 14, 22, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SheetHandle(),
+            const SizedBox(height: 16),
+            Row(
               children: [
-                _ConsentPoint(
-                  icon: Icons.photo_camera_back_outlined,
-                  title: 'Foto Struk Tetap di Perangkatmu',
-                  body:
-                      'Pembacaan teks (OCR) berjalan lokal di perangkat. File gambar struk tidak dikirim ke luar perangkat.',
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: AppColors.primarySoft,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: const Icon(Icons.shield_outlined, color: AppColors.primary, size: 24),
                 ),
-                SizedBox(height: 12),
-                _ConsentPoint(
-                  icon: Icons.mic_off_outlined,
-                  title: 'Tanpa Simpan Rekaman Suara',
-                  body:
-                      'Audio suara hanya diekstrak menjadi draf transaksi teks terstruktur dan langsung dihapus setelah diproses.',
-                ),
-                SizedBox(height: 12),
-                _ConsentPoint(
-                  icon: Icons.fact_check_outlined,
-                  title: 'Wajib Dicek di Layar Verifikasi',
-                  body:
-                      'Hasil Pindai Struk & Catat Suara tidak langsung tersimpan sebelum kamu memeriksa dan menekan Simpan.',
+                const SizedBox(width: 14),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Biar Makin Nyaman & Aman',
+                        style: TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'Hal yang perlu kamu tahu soal foto struk & suaramu',
+                        style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: 18),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => Navigator.of(context).pop(false),
-                  child: const Text('Batal'),
-                ),
+            const SizedBox(height: 18),
+            const AppCard(
+              backgroundColor: AppColors.surfaceContainerLow,
+              padding: EdgeInsets.all(18),
+              child: Column(
+                children: [
+                  _ConsentItem(
+                    icon: Icons.camera_alt_outlined,
+                    title: 'Foto struk nggak dikirim keluar HP',
+                    body:
+                        'Pembacaan tulisan di struk berjalan langsung di HP-mu. Foto aslinya tetap tersimpan di perangkatmu.',
+                  ),
+                  SizedBox(height: 16),
+                  _ConsentItem(
+                    icon: Icons.mic_off_outlined,
+                    title: 'Rekaman suara langsung dihapus',
+                    body:
+                        'Suaramu cuma dipakai sebentar untuk diubah jadi tulisan transaksi, setelah itu langsung hilang dan tidak disimpan.',
+                  ),
+                  SizedBox(height: 16),
+                  _ConsentItem(
+                    icon: Icons.check_circle_outline,
+                    title: 'Selalu dicek dulu sebelum disimpan',
+                    body:
+                        'Hasil baca struk maupun suara bakal tampil dulu buat kamu periksa sebelum benar-benar masuk ke catatan.',
+                  ),
+                ],
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                flex: 2,
-                child: FilledButton(
-                  onPressed: () => Navigator.of(context).pop(true),
-                  child: const Text('Saya Setuju & Lanjutkan'),
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: const Text('Nanti Dulu'),
+                  ),
                 ),
-              ),
-            ],
-          ),
-        ],
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 2,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    child: const Text('Oke, Mengerti'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _ConsentPoint extends StatelessWidget {
-  const _ConsentPoint({
+class _ConsentItem extends StatelessWidget {
+  const _ConsentItem({
     required this.icon,
     required this.title,
     required this.body,
@@ -157,8 +135,16 @@ class _ConsentPoint extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 19, color: AppColors.primary),
-        const SizedBox(width: 10),
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(11),
+          ),
+          child: Icon(icon, size: 18, color: AppColors.primary),
+        ),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -166,18 +152,18 @@ class _ConsentPoint extends StatelessWidget {
               Text(
                 title,
                 style: const TextStyle(
-                  fontSize: 13.5,
+                  fontSize: 14,
                   fontWeight: FontWeight.w700,
                   color: AppColors.textPrimary,
                 ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 3),
               Text(
                 body,
                 style: const TextStyle(
                   fontSize: 12.5,
-                  height: 1.4,
                   color: AppColors.textSecondary,
+                  height: 1.45,
                 ),
               ),
             ],
