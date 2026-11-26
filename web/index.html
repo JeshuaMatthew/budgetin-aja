@@ -5,7 +5,7 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="description" content="Budgetin Aja — Aplikasi keuangan mahasiswa untuk catat transaksi AI, kelola uang saku, budget, dan langganan Premium.">
   <meta property="og:title" content="Budgetin Aja">
   <meta property="og:description" content="Budgetin Aja — Aplikasi keuangan mahasiswa untuk catat transaksi AI, kelola uang saku, budget, dan langganan Premium.">
@@ -13,12 +13,77 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Budgetin Aja">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
   <link rel="icon" type="image/png" href="favicon.png"/>
 
   <title>Budgetin Aja</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    body {
+      margin: 0;
+      background: linear-gradient(135deg, #F4F6FF 0%, #EDF1FF 45%, #F6F1FF 100%);
+    }
+    #flutter-splash {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: linear-gradient(135deg, #F4F6FF 0%, #EDF1FF 45%, #F6F1FF 100%);
+      z-index: 9999;
+      transition: opacity 0.28s ease;
+    }
+    #flutter-splash.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    #flutter-splash img {
+      width: 96px;
+      height: 96px;
+      object-fit: contain;
+      animation: splashPop 0.65s cubic-bezier(0.34, 1.56, 0.64, 1) both,
+                 splashFloat 2.4s ease-in-out 0.65s infinite;
+      filter: drop-shadow(0 14px 26px rgba(40, 85, 255, 0.22));
+    }
+    #flutter-splash span {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 21px;
+      font-weight: 800;
+      color: #0E152B;
+      letter-spacing: -0.4px;
+      animation: splashTextIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+    }
+    @keyframes splashPop {
+      0% { opacity: 0; transform: scale(0.62) translateY(14px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    @keyframes splashFloat {
+      0%, 100% { transform: translateY(0) scale(1); }
+      50% { transform: translateY(-6px) scale(1.03); }
+    }
+    @keyframes splashTextIn {
+      0% { opacity: 0; transform: translateY(10px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+  </style>
 </head>
 <body>
+  <div id="flutter-splash">
+    <img src="icons/Icon-192.png" alt="Budgetin Aja" />
+    <span>Budgetin Aja</span>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var el = document.getElementById('flutter-splash');
+      if (el) {
+        el.classList.add('hidden');
+        setTimeout(function () { el.remove(); }, 300);
+      }
+    });
+  </script>
+  <script src="media_helper.js"></script>
   <script type="module" src="firebase_bridge.js"></script>
   <script src="flutter_bootstrap.js" async></script>
 </body>

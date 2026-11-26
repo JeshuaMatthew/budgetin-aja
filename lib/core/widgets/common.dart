@@ -4,6 +4,24 @@ import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import 'expressive_shapes.dart';
 
+/// Official Budgetin Aja brand icon asset.
+class AppBrandIcon extends StatelessWidget {
+  const AppBrandIcon({super.key, this.size = 68});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Image.asset(
+      'assets/images/app_icon.png',
+      width: size,
+      height: size,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.high,
+    );
+  }
+}
+
 class AppCard extends StatefulWidget {
   const AppCard({
     super.key,
@@ -66,15 +84,22 @@ class _AppCardState extends State<AppCard> {
     );
 
     if (widget.onTap == null) {
-      return DecoratedBox(
+      return AnimatedContainer(
+        duration: AppTheme.expressiveDuration,
+        curve: Curves.easeOutCubic,
         decoration: outerDecoration,
         child: Material(
           color: bg,
           borderRadius: effectiveRadius,
           clipBehavior: Clip.antiAlias,
-          child: Padding(
-            padding: widget.padding,
-            child: widget.child,
+          child: AnimatedSize(
+            duration: AppTheme.expressiveDuration,
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: widget.padding,
+              child: widget.child,
+            ),
           ),
         ),
       );
@@ -86,7 +111,7 @@ class _AppCardState extends State<AppCard> {
       curve: AppTheme.expressiveSpringCurve,
       child: AnimatedContainer(
         duration: AppTheme.expressiveDuration,
-        curve: AppTheme.expressiveSpringCurve,
+        curve: Curves.easeOutCubic,
         decoration: outerDecoration,
         child: Material(
           color: bg,
@@ -98,9 +123,14 @@ class _AppCardState extends State<AppCard> {
             onHighlightChanged: (v) {
               if (_pressed != v) setState(() => _pressed = v);
             },
-            child: Padding(
-              padding: widget.padding,
-              child: widget.child,
+            child: AnimatedSize(
+              duration: AppTheme.expressiveDuration,
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: widget.padding,
+                child: widget.child,
+              ),
             ),
           ),
         ),
@@ -496,16 +526,21 @@ class SegmentedChoice<T> extends StatelessWidget {
                             inner: 12,
                           ),
                   ),
-                  child: Text(
-                    options[i].$2,
-                    textAlign: TextAlign.center,
+                  child: AnimatedDefaultTextStyle(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
                     style: TextStyle(
+                      fontFamily: 'PlusJakartaSans',
                       fontSize: 14,
                       fontWeight:
                           options[i].$1 == value ? FontWeight.w800 : FontWeight.w600,
                       color: options[i].$1 == value
                           ? AppColors.onPrimaryContainer
                           : AppColors.textSecondary,
+                    ),
+                    child: Text(
+                      options[i].$2,
+                      textAlign: TextAlign.center,
                     ),
                   ),
                 ),

@@ -103,25 +103,12 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
     });
   }
 
-  void _useSampleReceipt(AppUser user) {
-    final refCode = 'REF-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
-    final nominal = Format.rupiah(_selectedPlan.price);
-    setState(() {
-      _proofDataUrl =
-          'receipt://$refCode|${user.name}|$nominal|$_paymentMethod Budgetin Aja';
-      _proofFileName = 'bukti_${_selectedPlan.id.toLowerCase()}.png';
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Contoh bukti bayar terpasang.')),
-    );
-  }
-
   Future<void> _submitProof(AppUser user) async {
     if (_submitting) return;
     if (_proofDataUrl == null || _proofFileName == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Pilih foto bukti transfer atau pakai contoh dulu ya.'),
+          content: Text('Pilih foto bukti transfer terlebih dahulu ya.'),
         ),
       );
       return;
@@ -178,7 +165,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
     final canSeeAdminButton = !cloud.isSignedIn || cloud.isFirebaseAdmin;
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('Paket & Kuota'),
         leading: IconButton(
@@ -766,35 +753,15 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        onPressed: _uploadImage,
-                        icon: const Icon(Icons.upload_file_rounded, size: 17),
-                        label: const Text('Pilih Bukti Transfer'),
-                        style: ButtonStyle(
-                          minimumSize: const WidgetStatePropertyAll(Size(0, 50)),
-                          shape: expressiveHorizontalGroupShape(0, 2),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    FilledButton.tonalIcon(
-                      onPressed: () => _useSampleReceipt(user),
-                      icon: const Icon(Icons.receipt_long_rounded, size: 17),
-                      label: const Text('Contoh'),
-                      style: ButtonStyle(
-                        minimumSize: const WidgetStatePropertyAll(Size(0, 50)),
-                        padding: const WidgetStatePropertyAll(
-                          EdgeInsets.symmetric(horizontal: 16),
-                        ),
-                        backgroundColor: const WidgetStatePropertyAll(AppColors.tertiarySoft),
-                        foregroundColor: const WidgetStatePropertyAll(AppColors.onTertiaryContainer),
-                        shape: expressiveHorizontalGroupShape(1, 2),
-                      ),
-                    ),
-                  ],
+                FilledButton.tonalIcon(
+                  onPressed: _uploadImage,
+                  icon: const Icon(Icons.upload_file_rounded, size: 17),
+                  label: Text(
+                    _proofDataUrl != null ? 'Ganti Foto Bukti Transfer' : 'Pilih Bukti Transfer',
+                  ),
+                  style: const ButtonStyle(
+                    minimumSize: WidgetStatePropertyAll(Size.fromHeight(50)),
+                  ),
                 ),
                 if (_proofDataUrl != null && _proofFileName != null) ...[
                   const SizedBox(height: 12),

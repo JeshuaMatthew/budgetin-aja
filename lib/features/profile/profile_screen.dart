@@ -210,7 +210,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 .map(
                                   (c) => Chip(
                                     label: Text(c.name),
-                                    backgroundColor: AppColors.background,
+                                    backgroundColor: Colors.transparent,
                                   ),
                                 )
                                 .toList(),
@@ -568,7 +568,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     ].join(' · ');
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Colors.transparent,
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [

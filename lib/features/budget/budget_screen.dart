@@ -45,7 +45,7 @@ class BudgetScreen extends ConsumerWidget {
             : AppColors.incomeSoft;
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Colors.transparent,
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _BudgetSheet.show(context),
         icon: const Icon(Icons.add_rounded),
@@ -167,36 +167,95 @@ class BudgetScreen extends ConsumerWidget {
               ),
             ),
           const SizedBox(height: 14),
-          AppCard(
-            backgroundColor: AppColors.surfaceContainerLow,
+          ExpressiveGrainyCard(
+            padding: const EdgeInsets.all(20),
+            gradientColors: const [
+              Color(0xFF065F46),
+              Color(0xFF0D9488),
+              Color(0xFF2855FF),
+            ],
+            shadowColor: const Color(0x2E0D9488),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'Jatah pengeluaran harian',
                   style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textPrimary,
-                    letterSpacing: -0.2,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white.withAlpha(220),
                   ),
                 ),
-                const SizedBox(height: 6),
-                KeyValueRow(
-                  label: 'Aman dipakai hari ini',
-                  value: Format.rupiah(dashboard.forecast.dailyLimit),
+                const SizedBox(height: 4),
+                Text(
+                  Format.rupiah(dashboard.forecast.dailyLimit),
+                  style: const TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    letterSpacing: -0.8,
+                    fontFeatures: AppTheme.tabularFigures,
+                  ),
                 ),
-                KeyValueRow(
-                  label: 'Sudah keluar hari ini',
-                  value: Format.rupiah(dashboard.todayExpense),
-                  valueColor: dashboard.forecast.dailyLimit > 0 &&
-                          dashboard.todayExpense > dashboard.forecast.dailyLimit
-                      ? AppColors.expense
-                      : AppColors.income,
-                ),
-                KeyValueRow(
-                  label: 'Sisa hari bulan ini',
-                  value: '${dashboard.forecast.remainingDays} hari',
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.only(top: 12),
+                  decoration: BoxDecoration(
+                    border: Border(top: BorderSide(color: Colors.white.withAlpha(44))),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Sudah keluar hari ini',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.white.withAlpha(200),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              Format.rupiah(dashboard.todayExpense),
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: dashboard.forecast.dailyLimit > 0 &&
+                                        dashboard.todayExpense > dashboard.forecast.dailyLimit
+                                    ? const Color(0xFFFECACA)
+                                    : const Color(0xFFA7F3D0),
+                                fontFeatures: AppTheme.tabularFigures,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            'Sisa bulan ini',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.white.withAlpha(200),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${dashboard.forecast.remainingDays} hari',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                              fontFeatures: AppTheme.tabularFigures,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

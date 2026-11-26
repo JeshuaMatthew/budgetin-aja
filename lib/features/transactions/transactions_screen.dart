@@ -67,7 +67,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     }
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Colors.transparent,
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => TransactionSheet.show(context),
         icon: const Icon(Icons.add_rounded),

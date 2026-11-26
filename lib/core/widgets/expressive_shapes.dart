@@ -566,3 +566,264 @@ WidgetStateProperty<OutlinedBorder?> expressiveHorizontalGroupShape(
     return RoundedRectangleBorder(borderRadius: restRadius);
   });
 }
+
+/// Material 3 Expressive hero card with rich multi-stop gradient,
+/// subtle scalloped organic silhouettes, procedural film-grain texture,
+/// and spring press-morphing when interactive.
+class ExpressiveGrainyCard extends StatefulWidget {
+  const ExpressiveGrainyCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(22),
+    this.radius = 32,
+    this.gradientColors = const [
+      AppColors.primary,
+      Color(0xFF4338CA),
+      AppColors.tertiary,
+    ],
+    this.shadowColor = const Color(0x362855FF),
+    this.grainOpacity = 0.065,
+    this.showScallops = true,
+    this.onTap,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final double radius;
+  final List<Color> gradientColors;
+  final Color shadowColor;
+  final double grainOpacity;
+  final bool showScallops;
+  final VoidCallback? onTap;
+
+  @override
+  State<ExpressiveGrainyCard> createState() => _ExpressiveGrainyCardState();
+}
+
+class _ExpressiveGrainyCardState extends State<ExpressiveGrainyCard> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveRadius = widget.onTap != null && _pressed
+        ? BorderRadius.circular(math.max(16.0, widget.radius - 14))
+        : BorderRadius.circular(widget.radius);
+
+    final card = AnimatedContainer(
+      duration: AppTheme.expressiveDuration,
+      curve: Curves.easeOutCubic,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: widget.gradientColors,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: effectiveRadius,
+        border: Border.all(color: Colors.white.withAlpha(42), width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: widget.shadowColor,
+            blurRadius: 26,
+            offset: const Offset(0, 12),
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          if (widget.showScallops) ...[
+            Positioned(
+              right: -34,
+              top: -34,
+              child: ExpressiveScallopDecor(
+                size: 164,
+                lobes: 8,
+                depth: 0.11,
+                color: Colors.white.withAlpha(24),
+              ),
+            ),
+            Positioned(
+              right: 42,
+              bottom: -52,
+              child: ExpressiveScallopDecor(
+                size: 124,
+                lobes: 10,
+                depth: 0.09,
+                color: Colors.white.withAlpha(16),
+              ),
+            ),
+          ],
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: _GrainTexturePainter(opacity: widget.grainOpacity),
+              ),
+            ),
+          ),
+          if (widget.onTap != null)
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: effectiveRadius,
+                onTap: widget.onTap,
+                onHighlightChanged: (v) {
+                  if (_pressed != v) setState(() => _pressed = v);
+                },
+                child: AnimatedSize(
+                  duration: AppTheme.expressiveDuration,
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: Padding(
+                    padding: widget.padding,
+                    child: widget.child,
+                  ),
+                ),
+              ),
+            )
+          else
+            AnimatedSize(
+              duration: AppTheme.expressiveDuration,
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: widget.padding,
+                child: widget.child,
+              ),
+            ),
+        ],
+      ),
+    );
+
+    if (widget.onTap == null) return card;
+    return AnimatedScale(
+      scale: _pressed ? 0.98 : 1.0,
+      duration: AppTheme.expressiveDuration,
+      curve: AppTheme.expressiveSpringCurve,
+      child: card,
+    );
+  }
+}
+
+class _GrainTexturePainter extends CustomPainter {
+  _GrainTexturePainter({required this.opacity});
+
+  final double opacity;
+
+  static final List<({double x, double y, double size, bool light, double alphaScale})> _dots =
+      () {
+    final rng = math.Random(20261126);
+    return List.generate(1400, (i) {
+      return (
+        x: rng.nextDouble(),
+        y: rng.nextDouble(),
+        size: 0.9 + rng.nextDouble() * 0.9,
+        light: i.isEven,
+        alphaScale: 0.45 + rng.nextDouble() * 0.55,
+      );
+    });
+  }();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty || opacity <= 0) return;
+    final lightPaint = Paint()..style = PaintingStyle.fill;
+    final darkPaint = Paint()..style = PaintingStyle.fill;
+
+    for (final d in _dots) {
+      final a = (opacity * d.alphaScale).clamp(0.0, 1.0);
+      final paint = d.light
+          ? (lightPaint..color = Colors.white.withValues(alpha: a))
+          : (darkPaint..color = Colors.black.withValues(alpha: a * 0.75));
+      canvas.drawRect(
+        Rect.fromLTWH(d.x * size.width, d.y * size.height, d.size, d.size),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _GrainTexturePainter oldDelegate) =>
+      oldDelegate.opacity != opacity;
+}
+
+/// Subtle Material 3 Expressive grainy gradient canvas for the main app background.
+class ExpressiveGrainyBackground extends StatelessWidget {
+  const ExpressiveGrainyBackground({
+    super.key,
+    required this.child,
+    this.grainOpacity = 0.032,
+  });
+
+  final Widget child;
+  final double grainOpacity;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                Color(0xFFF4F6FF),
+                Color(0xFFEDF1FF),
+                Color(0xFFF6F1FF),
+                Color(0xFFF2F5FD),
+              ],
+              stops: [0.0, 0.38, 0.72, 1.0],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        Positioned(
+          top: -120,
+          right: -90,
+          child: IgnorePointer(
+            child: Container(
+              width: 340,
+              height: 340,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    AppColors.primary.withValues(alpha: 0.06),
+                    AppColors.primary.withValues(alpha: 0.0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          bottom: -140,
+          left: -100,
+          child: IgnorePointer(
+            child: Container(
+              width: 360,
+              height: 360,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    AppColors.tertiary.withValues(alpha: 0.055),
+                    AppColors.tertiary.withValues(alpha: 0.0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: CustomPaint(
+              painter: _GrainTexturePainter(opacity: grainOpacity),
+            ),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
+}

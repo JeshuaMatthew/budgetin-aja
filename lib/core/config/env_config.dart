@@ -94,6 +94,21 @@ class EnvConfig {
         fallback: const String.fromEnvironment('FIREBASE_ADMIN_EMAIL'),
       );
 
+  static String get geminiApiKey => get(
+        'GEMINI_API_KEY',
+        fallback: const String.fromEnvironment('GEMINI_API_KEY'),
+      );
+
+  static String get geminiModel {
+    final m = get(
+      'GEMINI_MODEL',
+      fallback: const String.fromEnvironment('GEMINI_MODEL'),
+    );
+    return m.isNotEmpty ? m : 'gemini-2.5-flash';
+  }
+
+  static bool get hasGeminiApiKey => geminiApiKey.trim().isNotEmpty;
+
   static bool get isFirebaseConfigured =>
       firebaseProjectId.isNotEmpty &&
       firebaseAppId.isNotEmpty &&

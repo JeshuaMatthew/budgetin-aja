@@ -136,7 +136,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         : null;
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Colors.transparent,
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => TransactionSheet.show(context, initialType: TxType.expense),
         icon: const Icon(Icons.add_rounded),
@@ -220,206 +220,180 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           ),
           const SizedBox(height: 18),
 
-          // M3 Expressive Hero Balance Surface
-          Container(
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [AppColors.primary, AppColors.tertiary],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(32),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x362855FF),
-                  blurRadius: 28,
-                  offset: Offset(0, 12),
-                ),
-              ],
-            ),
-            child: Stack(
+          // M3 Expressive Grainy Gradient Hero Balance Card
+          ExpressiveGrainyCard(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Positioned(
-                  right: -34,
-                  top: -34,
-                  child: ExpressiveScallopDecor(
-                    size: 164,
-                    lobes: 8,
-                    depth: 0.11,
-                    color: Colors.white.withAlpha(24),
-                  ),
-                ),
-                Positioned(
-                  right: 42,
-                  bottom: -52,
-                  child: ExpressiveScallopDecor(
-                    size: 124,
-                    lobes: 10,
-                    depth: 0.09,
-                    color: Colors.white.withAlpha(16),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(22),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Total saldo kamu',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.white.withAlpha(225),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Material(
-                            color: Colors.white.withAlpha(38),
-                            borderRadius: BorderRadius.circular(999),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(999),
-                              onTap: () => ref.read(hideBalanceProvider.notifier).toggle(),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      hideBalance
-                                          ? Icons.visibility_outlined
-                                          : Icons.visibility_off_outlined,
-                                      size: 14,
-                                      color: Colors.white,
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Text(
-                                      hideBalance ? 'Tampilkan' : 'Sembunyikan',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Total saldo kamu',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.white.withAlpha(225),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Material(
+                      color: Colors.white.withAlpha(38),
+                      borderRadius: BorderRadius.circular(999),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () => ref.read(hideBalanceProvider.notifier).toggle(),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 220),
+                            child: Row(
+                              key: ValueKey(hideBalance),
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  hideBalance
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                  size: 14,
+                                  color: Colors.white,
                                 ),
-                              ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  hideBalance ? 'Tampilkan' : 'Sembunyikan',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        hideBalance ? 'Rp •••••••' : Format.rupiah(dashboard.balance),
-                        style: const TextStyle(
-                          fontSize: 38,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                          letterSpacing: -1.3,
-                          height: 1.08,
-                          fontFeatures: AppTheme.tabularFigures,
                         ),
                       ),
-                      const SizedBox(height: 18),
-                      Container(
-                        padding: const EdgeInsets.only(top: 16),
-                        decoration: BoxDecoration(
-                          border: Border(top: BorderSide(color: Colors.white.withAlpha(46))),
-                        ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 260),
+                  transitionBuilder: (child, anim) => FadeTransition(
+                    opacity: anim,
+                    child: ScaleTransition(
+                      scale: Tween<double>(begin: 0.96, end: 1.0).animate(anim),
+                      alignment: Alignment.centerLeft,
+                      child: child,
+                    ),
+                  ),
+                  child: Text(
+                    hideBalance ? 'Rp •••••••' : Format.rupiah(dashboard.balance),
+                    key: ValueKey('${hideBalance}_${dashboard.balance}'),
+                    style: const TextStyle(
+                      fontSize: 38,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                      letterSpacing: -1.3,
+                      height: 1.08,
+                      fontFeatures: AppTheme.tabularFigures,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Container(
+                  padding: const EdgeInsets.only(top: 16),
+                  decoration: BoxDecoration(
+                    border: Border(top: BorderSide(color: Colors.white.withAlpha(46))),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
                         child: Row(
                           children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withAlpha(38),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Icon(
+                                Icons.arrow_downward_rounded,
+                                size: 17,
+                                color: Color(0xFFA7F3D0),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
                             Expanded(
-                              child: Row(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Container(
-                                    width: 34,
-                                    height: 34,
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withAlpha(38),
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: const Icon(
-                                      Icons.arrow_downward_rounded,
-                                      size: 17,
-                                      color: Color(0xFFA7F3D0),
+                                  Text(
+                                    'Masuk bulan ini',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: Colors.white.withAlpha(205),
                                     ),
                                   ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'Masuk bulan ini',
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            color: Colors.white.withAlpha(205),
-                                          ),
-                                        ),
-                                        Text(
-                                          hideBalance ? '••••••' : Format.rupiah(dashboard.income),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w700,
-                                            color: Colors.white,
-                                            fontFeatures: AppTheme.tabularFigures,
-                                          ),
-                                        ),
-                                      ],
+                                  Text(
+                                    hideBalance ? '••••••' : Format.rupiah(dashboard.income),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                      fontFeatures: AppTheme.tabularFigures,
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 12),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withAlpha(38),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Icon(
+                                Icons.arrow_upward_rounded,
+                                size: 17,
+                                color: Color(0xFFFECACA),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
                             Expanded(
-                              child: Row(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Container(
-                                    width: 34,
-                                    height: 34,
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withAlpha(38),
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: const Icon(
-                                      Icons.arrow_upward_rounded,
-                                      size: 17,
-                                      color: Color(0xFFFECACA),
+                                  Text(
+                                    'Keluar bulan ini',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: Colors.white.withAlpha(205),
                                     ),
                                   ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'Keluar bulan ini',
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            color: Colors.white.withAlpha(205),
-                                          ),
-                                        ),
-                                        Text(
-                                          hideBalance ? '••••••' : Format.rupiah(dashboard.expense),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w700,
-                                            color: Colors.white,
-                                            fontFeatures: AppTheme.tabularFigures,
-                                          ),
-                                        ),
-                                      ],
+                                  Text(
+                                    hideBalance ? '••••••' : Format.rupiah(dashboard.expense),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                      fontFeatures: AppTheme.tabularFigures,
                                     ),
                                   ),
                                 ],
@@ -851,7 +825,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
           ),
 
-          // Insights
+          // Insights (lightweight inline rows, no heavy card clutter)
           const SectionHeader(title: 'Catatan untukmu'),
           for (final ins in dashboard.insights) ...[
             Builder(
@@ -872,58 +846,66 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         ? Icons.check_circle_outline
                         : Icons.info_outline;
                 return Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: AppCard(
-                    backgroundColor: bg,
-                    onTap: () {
-                      switch (ins.actionPayload) {
-                        case 'accounts':
-                          context.push('/transactions/accounts');
-                          break;
-                        case 'budget':
-                          context.go('/budget');
-                          break;
-                        case 'analytics':
-                          context.go('/analytics');
-                          break;
-                        case 'transactions':
-                          context.go('/transactions');
-                          break;
-                        case 'add':
-                          TransactionSheet.show(context);
-                          break;
-                      }
-                    },
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(icon, color: iconColor, size: 21),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                ins.title,
-                                style: const TextStyle(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textPrimary,
-                                ),
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Material(
+                    color: bg,
+                    borderRadius: BorderRadius.circular(20),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: () {
+                        switch (ins.actionPayload) {
+                          case 'accounts':
+                            context.push('/transactions/accounts');
+                            break;
+                          case 'budget':
+                            context.go('/budget');
+                            break;
+                          case 'analytics':
+                            context.go('/analytics');
+                            break;
+                          case 'transactions':
+                            context.go('/transactions');
+                            break;
+                          case 'add':
+                            TransactionSheet.show(context);
+                            break;
+                        }
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(icon, color: iconColor, size: 20),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    ins.title,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    ins.body,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      color: AppColors.textSecondary,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(height: 3),
-                              Text(
-                                ins.body,
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  color: AppColors.textSecondary,
-                                  height: 1.45,
-                                ),
-                              ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 );
@@ -931,7 +913,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
           ],
 
-          // Recent Transactions
+          // Recent Transactions (grouped into one clean card)
           SectionHeader(
             title: 'Transaksi terakhir',
             actionLabel: 'Lihat semua',
@@ -946,19 +928,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               onAction: () => TransactionSheet.show(context),
             )
           else
-            Column(
-              children: [
-                for (var i = 0; i < dashboard.recent.length; i++) ...[
-                  if (i > 0) const SizedBox(height: 4),
-                  AppCard(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    borderRadius: expressiveGroupRadius(
-                      i,
-                      dashboard.recent.length,
-                      outer: 24,
-                      inner: 8,
-                    ),
-                    child: TransactionTile(
+            AppCard(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Column(
+                children: [
+                  for (var i = 0; i < dashboard.recent.length; i++) ...[
+                    if (i > 0) const Divider(height: 1, indent: 12, endIndent: 12),
+                    TransactionTile(
                       transaction: dashboard.recent[i],
                       category: catMap[dashboard.recent[i].categoryId],
                       accountName: accMap[dashboard.recent[i].accountId],
@@ -967,9 +943,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         editTransaction: dashboard.recent[i],
                       ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
         ],
       ),
@@ -1002,12 +978,16 @@ class _QuickActionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.all(16),
-      radius: 26,
-      backgroundColor: cardBg,
-      onTap: onTap,
-      child: Column(
+    return Material(
+      color: cardBg ?? AppColors.surface,
+      borderRadius: BorderRadius.circular(24),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(24),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
@@ -1047,6 +1027,8 @@ class _QuickActionCard extends StatelessWidget {
             ),
           ),
         ],
+          ),
+        ),
       ),
     );
   }

@@ -124,8 +124,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final recs = BudgetRepository.recommend(_income > 0 ? _income : 1500000);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Colors.transparent,
       body: SafeArea(
+        minimum: const EdgeInsets.only(top: 12),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 540),

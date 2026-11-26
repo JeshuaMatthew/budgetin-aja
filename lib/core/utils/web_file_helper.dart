@@ -9,16 +9,37 @@ class PickedImageFile {
   final String dataUrl;
 }
 
+class SpeechSessionHandle {
+  const SpeechSessionHandle({required this.stop, required this.cancel});
+
+  final void Function() stop;
+  final void Function() cancel;
+}
+
+class RecordedAudioFile {
+  const RecordedAudioFile({required this.mimeType, required this.base64Data});
+
+  final String mimeType;
+  final String base64Data;
+}
+
 class WebFileHelper {
   WebFileHelper._();
 
   static bool get supportsFilePicker => impl.supportsFilePicker;
   static bool get supportsWebSpeech => impl.supportsWebSpeech;
+  static bool get supportsAudioRecorder => impl.supportsAudioRecorder;
+  static bool get supportsMicRecording => supportsWebSpeech || supportsAudioRecorder;
   static bool get supportsBrowserNotifications => impl.supportsBrowserNotifications;
   static String get browserNotificationPermission => impl.browserNotificationPermission;
 
-  static Future<PickedImageFile?> pickImageAsDataUrl() =>
-      impl.pickImageAsDataUrl();
+  static Future<PickedImageFile?> pickImageAsDataUrl({bool useCamera = false}) =>
+      impl.pickImageAsDataUrl(useCamera: useCamera);
+
+  static Future<String?> pickTextFile({
+    String accept = '.csv,.txt,text/csv,text/plain',
+  }) =>
+      impl.pickTextFile(accept: accept);
 
   static bool downloadTextFile({
     required String fileName,
@@ -44,6 +65,19 @@ class WebFileHelper {
 
   static Future<String?> listenIndonesianSpeech() =>
       impl.listenIndonesianSpeech();
+
+  static SpeechSessionHandle? startIndonesianSpeech({
+    required void Function(String text, bool isFinal) onResult,
+    required void Function(String? errorMessage) onDone,
+  }) =>
+      impl.startIndonesianSpeech(onResult: onResult, onDone: onDone);
+
+  static Future<String?> startAudioRecording() => impl.startAudioRecording();
+
+  static Future<({RecordedAudioFile? audio, String? error})> stopAudioRecording() =>
+      impl.stopAudioRecording();
+
+  static void cancelAudioRecording() => impl.cancelAudioRecording();
 
   static Future<String> requestBrowserNotificationPermission() =>
       impl.requestBrowserNotificationPermission();

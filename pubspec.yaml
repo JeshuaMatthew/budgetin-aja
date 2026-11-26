@@ -16,6 +16,7 @@ dependencies:
   crypto: ^3.0.6
   shared_preferences: ^2.5.3
   web: ^1.1.0
+  http: ^1.6.0
 
 dev_dependencies:
   flutter_test:
@@ -26,6 +27,7 @@ flutter:
   uses-material-design: true
   assets:
     - .env
+    - assets/images/app_icon.png
   fonts:
     - family: PlusJakartaSans
       fonts:

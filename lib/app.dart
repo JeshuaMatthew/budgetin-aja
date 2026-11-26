@@ -1,9 +1,11 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/expressive_motion.dart';
+import 'core/widgets/common.dart';
 import 'core/widgets/expressive_shapes.dart';
 import 'data/app_database.dart';
 import 'data/providers.dart';
@@ -179,47 +181,12 @@ class _BudgetinAjaAppState extends ConsumerState<BudgetinAjaApp> {
         title: 'Budgetin Aja',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
-        home: const Scaffold(
-          backgroundColor: AppColors.background,
-          body: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: 68,
-                  height: 68,
-                  child: Material(
-                    color: Colors.transparent,
-                    shape: ScallopedShapeBorder(lobes: 8, depth: 0.095),
-                    clipBehavior: Clip.antiAlias,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [AppColors.primary, AppColors.tertiary],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                      ),
-                      child: Icon(
-                        Icons.account_balance_wallet_outlined,
-                        color: Colors.white,
-                        size: 30,
-                      ),
-                    ),
-                  ),
-                ),
-                SizedBox(height: 16),
-                Text(
-                  'Budgetin Aja',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                SizedBox(height: 16),
-                ExpressiveLoadingIndicator(size: 52),
-              ],
+        home: const ExpressiveGrainyBackground(
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            body: SafeArea(
+              minimum: EdgeInsets.only(top: 12),
+              child: _AnimatedSplashContent(),
             ),
           ),
         ),
@@ -231,6 +198,112 @@ class _BudgetinAjaAppState extends ConsumerState<BudgetinAjaApp> {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       routerConfig: _router,
+      builder: (context, child) => ExpressiveGrainyBackground(
+        child: child ?? const SizedBox.shrink(),
+      ),
+    );
+  }
+}
+
+class _AnimatedSplashContent extends StatefulWidget {
+  const _AnimatedSplashContent();
+
+  @override
+  State<_AnimatedSplashContent> createState() => _AnimatedSplashContentState();
+}
+
+class _AnimatedSplashContentState extends State<_AnimatedSplashContent>
+    with TickerProviderStateMixin {
+  late final AnimationController _entryCtrl;
+  late final AnimationController _floatCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _entryCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 650),
+    )..forward();
+    _floatCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2200),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _entryCtrl.dispose();
+    _floatCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final popScale = CurvedAnimation(
+      parent: _entryCtrl,
+      curve: AppTheme.expressiveSpringCurve,
+    );
+    final fade = CurvedAnimation(
+      parent: _entryCtrl,
+      curve: const Interval(0.0, 0.7, curve: Curves.easeOutCubic),
+    );
+    final textSlide = Tween<Offset>(
+      begin: const Offset(0, 0.25),
+      end: Offset.zero,
+    ).animate(
+      CurvedAnimation(
+        parent: _entryCtrl,
+        curve: const Interval(0.15, 1.0, curve: Curves.easeOutCubic),
+      ),
+    );
+
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedBuilder(
+            animation: _floatCtrl,
+            builder: (context, child) {
+              final wave = math.sin(_floatCtrl.value * 2 * math.pi);
+              return Transform.translate(
+                offset: Offset(0, wave * 5.0),
+                child: Transform.scale(
+                  scale: 1.0 + wave * 0.025,
+                  child: child,
+                ),
+              );
+            },
+            child: FadeTransition(
+              opacity: fade,
+              child: ScaleTransition(
+                scale: Tween<double>(begin: 0.65, end: 1.0).animate(popScale),
+                child: const AppBrandIcon(size: 92),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          FadeTransition(
+            opacity: fade,
+            child: SlideTransition(
+              position: textSlide,
+              child: const Text(
+                'Budgetin Aja',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                  letterSpacing: -0.4,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          FadeTransition(
+            opacity: fade,
+            child: const ExpressiveLoadingIndicator(size: 48),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -243,11 +316,15 @@ class _WidePageWrapper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: AppColors.background,
+      color: Colors.transparent,
       alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 960),
-        child: child,
+      child: SafeArea(
+        bottom: false,
+        minimum: const EdgeInsets.only(top: 12),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 960),
+          child: child,
+        ),
       ),
     );
   }
@@ -317,29 +394,7 @@ class _AppShell extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    SizedBox(
-                      width: 44,
-                      height: 44,
-                      child: Material(
-                        color: Colors.transparent,
-                        shape: const ScallopedShapeBorder(lobes: 8, depth: 0.095),
-                        clipBehavior: Clip.antiAlias,
-                        child: Ink(
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [AppColors.primary, AppColors.tertiary],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                          ),
-                          child: const Icon(
-                            Icons.account_balance_wallet_outlined,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                        ),
-                      ),
-                    ),
+                    const AppBrandIcon(size: 46),
                     if (MediaQuery.of(context).size.width >= 1080) ...[
                       const SizedBox(width: 10),
                       const Text(
@@ -367,10 +422,14 @@ class _AppShell extends StatelessWidget {
             ),
             const VerticalDivider(width: 1),
             Expanded(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 960),
-                  child: child,
+              child: SafeArea(
+                bottom: false,
+                minimum: const EdgeInsets.only(top: 12),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 960),
+                    child: child,
+                  ),
                 ),
               ),
             ),
@@ -380,8 +439,12 @@ class _AppShell extends StatelessWidget {
     }
 
     return Scaffold(
-      backgroundColor: AppColors.background,
-      body: child,
+      backgroundColor: Colors.transparent,
+      body: SafeArea(
+        bottom: false,
+        minimum: const EdgeInsets.only(top: 12),
+        child: child,
+      ),
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
           color: AppColors.surface,

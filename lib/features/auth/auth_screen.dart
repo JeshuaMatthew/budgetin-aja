@@ -129,8 +129,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     final cloud = ref.watch(firebaseSyncProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Colors.transparent,
       body: SafeArea(
+        minimum: const EdgeInsets.only(top: 12),
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
@@ -139,33 +140,11 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Column(
+                  const Column(
                     children: [
-                      SizedBox(
-                        width: 78,
-                        height: 78,
-                        child: Material(
-                          color: Colors.transparent,
-                          shape: const ScallopedShapeBorder(lobes: 8, depth: 0.095),
-                          clipBehavior: Clip.antiAlias,
-                          child: Ink(
-                            decoration: const BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [AppColors.primary, AppColors.tertiary],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                              ),
-                            ),
-                            child: const Icon(
-                              Icons.account_balance_wallet_outlined,
-                              color: Colors.white,
-                              size: 34,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      const Text(
+                      AppBrandIcon(size: 84),
+                      SizedBox(height: 18),
+                      Text(
                         'Budgetin Aja',
                         style: TextStyle(
                           fontSize: 33,
@@ -175,8 +154,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                           height: 1.1,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      const Text(
+                      SizedBox(height: 8),
+                      Text(
                         'Biar uang saku & pengeluaran kuliah tetap tenang sampai akhir bulan.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
@@ -302,19 +281,26 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         ],
                         ElevatedButton(
                           onPressed: _loading ? null : _submit,
-                          child: _loading
-                              ? const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    ExpressiveLoadingIndicator(
-                                      size: 22,
-                                      color: AppColors.primary,
-                                    ),
-                                    SizedBox(width: 8),
-                                    Text('Sebentar ya...'),
-                                  ],
-                                )
-                              : Text(_isRegister ? 'Buat Akun' : 'Masuk'),
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 220),
+                            child: _loading
+                                ? const Row(
+                                    key: ValueKey('loading'),
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      ExpressiveLoadingIndicator(
+                                        size: 22,
+                                        color: AppColors.primary,
+                                      ),
+                                      SizedBox(width: 8),
+                                      Text('Sebentar ya...'),
+                                    ],
+                                  )
+                                : Text(
+                                    _isRegister ? 'Buat Akun' : 'Masuk',
+                                    key: ValueKey(_isRegister),
+                                  ),
+                          ),
                         ),
                         if (!_isRegister && cloud.firebaseAvailable) ...[
                           const SizedBox(height: 18),

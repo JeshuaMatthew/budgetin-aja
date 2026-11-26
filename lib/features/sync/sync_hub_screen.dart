@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
+import '../../core/utils/web_file_helper.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/expressive_shapes.dart';
 import '../../data/app_database.dart';
@@ -20,35 +21,6 @@ class SyncHubScreen extends ConsumerStatefulWidget {
 }
 
 class _SyncHubScreenState extends ConsumerState<SyncHubScreen> {
-  static const List<({String chip, String title, String body})> _sampleNotifications = [
-    (
-      chip: 'DANA: Rp25.000 (Kopi)',
-      title: 'DANA',
-      body: 'Pembayaran Rp25.000 ke Kopi Kenangan berhasil via QRIS',
-    ),
-    (
-      chip: 'GoPay: Rp18.000 (Chatime)',
-      title: 'GoPay',
-      body: 'Kamu membayar Rp 18.000 di Chatime Kampus',
-    ),
-    (
-      chip: 'BCA: QRIS Rp35.000',
-      title: 'BCA mobile',
-      body: 'Transaksi QRIS BCA berhasil Rp 35.000 di Warteg Bahari',
-    ),
-    (
-      chip: 'Transfer Masuk: Rp500.000',
-      title: 'BCA mobile',
-      body: 'Dana masuk Rp500.000 kiriman orang tua ke rekening BCA',
-    ),
-  ];
-
-  static const String _sampleCsvStatement =
-      '01/11/2026,Kiriman Uang Saku,CR,1500000\n'
-      '02/11/2026,Warteg Bahari Makan Siang,DB,25000\n'
-      '03/11/2026,QRIS Kopi Kenangan,DB,22000\n'
-      '04/11/2026,Paket Data Telkomsel,DB,75000';
-
   String _tab = 'NOTIF';
   late final TextEditingController _notifTitleCtrl;
   late final TextEditingController _notifBodyCtrl;
@@ -59,8 +31,17 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen> {
   @override
   void initState() {
     super.initState();
-    _notifTitleCtrl = TextEditingController(text: _sampleNotifications.first.title);
-    _notifBodyCtrl = TextEditingController(text: _sampleNotifications.first.body);
+    _notifTitleCtrl = TextEditingController();
+    _notifBodyCtrl = TextEditingController();
+  }
+
+  Future<void> _pickCsvFile() async {
+    final content = await WebFileHelper.pickTextFile();
+    if (content == null || content.trim().isEmpty || !mounted) return;
+    setState(() {
+      _csvCtrl.text = content.trim();
+      _parsedRows = BankStatementParser.parseText(_csvCtrl.text);
+    });
   }
 
   @override
@@ -181,7 +162,7 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen> {
         : (accounts.isNotEmpty ? accounts.first.id : null);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('Hubungkan Bank & E-Wallet'),
         leading: IconButton(
@@ -374,7 +355,7 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen> {
                     children: [
                       const Expanded(
                         child: Text(
-                          'Tes Baca Notifikasi Pembayaran',
+                          'Baca Notifikasi Pembayaran',
                           style: TextStyle(
                             fontSize: 15.5,
                             fontWeight: FontWeight.w800,
@@ -384,41 +365,29 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen> {
                       ),
                       TextButton(
                         onPressed: () => setState(() {
-                          _notifTitleCtrl.text = _sampleNotifications.first.title;
-                          _notifBodyCtrl.text = _sampleNotifications.first.body;
+                          _notifTitleCtrl.clear();
+                          _notifBodyCtrl.clear();
                         }),
-                        child: const Text('Reset'),
+                        child: const Text('Bersihkan'),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: _sampleNotifications
-                        .map(
-                          (s) => ActionChip(
-                            label: Text(s.chip),
-                            onPressed: () => setState(() {
-                              _notifTitleCtrl.text = s.title;
-                              _notifBodyCtrl.text = s.body;
-                            }),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: _notifTitleCtrl,
                     decoration: const InputDecoration(
                       labelText: 'Nama aplikasi',
+                      hintText: 'Misal: DANA, GoPay, BCA mobile',
                     ),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: _notifBodyCtrl,
                     maxLines: 2,
-                    decoration: const InputDecoration(labelText: 'Isi pesan notifikasi'),
+                    decoration: const InputDecoration(
+                      labelText: 'Isi pesan notifikasi',
+                      hintText: 'Tempel teks notifikasi transfer atau pembayaran QRIS',
+                    ),
                   ),
                   const SizedBox(height: 14),
                   FilledButton.icon(
@@ -474,13 +443,14 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      FilledButton.tonal(
-                        onPressed: () => setState(() => _csvCtrl.text = _sampleCsvStatement),
+                      FilledButton.tonalIcon(
+                        onPressed: WebFileHelper.supportsFilePicker ? _pickCsvFile : null,
+                        icon: const Icon(Icons.upload_file_rounded, size: 16),
                         style: FilledButton.styleFrom(
                           minimumSize: const Size(0, 38),
                           padding: const EdgeInsets.symmetric(horizontal: 14),
                         ),
-                        child: const Text('Pakai Contoh'),
+                        label: const Text('Pilih File CSV'),
                       ),
                       TextButton(
                         onPressed: () => setState(() {

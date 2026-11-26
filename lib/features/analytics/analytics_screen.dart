@@ -123,140 +123,131 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
         : null;
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Colors.transparent,
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
           PageHeader(title: 'Laporan', subtitle: Format.monthYear(DateTime.now())),
           const SizedBox(height: 8),
 
-          // 2x2 Summary Grid (M3 Expressive Tonal Contrast)
-          Row(
-            children: [
-              Expanded(
-                child: AppCard(
-                  backgroundColor: AppColors.incomeSoft,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Uang masuk',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.onIncomeContainer,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        Format.rupiah(analytics.income),
-                        style: const TextStyle(
-                          fontSize: 21,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.6,
-                          color: AppColors.income,
-                          fontFeatures: AppTheme.tabularFigures,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: AppCard(
-                  backgroundColor: AppColors.expenseSoft,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Uang keluar',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.onExpenseContainer,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        Format.rupiah(analytics.expense),
-                        style: const TextStyle(
-                          fontSize: 21,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.6,
-                          color: AppColors.expense,
-                          fontFeatures: AppTheme.tabularFigures,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+          // Unified Grainy Gradient M3 Expressive Summary Hero Card
+          ExpressiveGrainyCard(
+            padding: const EdgeInsets.all(22),
+            gradientColors: const [
+              Color(0xFF1E3A8A),
+              AppColors.primary,
+              Color(0xFF6D28D9),
             ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: AppCard(
-                  backgroundColor: AppColors.primarySoft,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
                         'Sisa bulan ini',
                         style: TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.onPrimaryContainer,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white.withAlpha(220),
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        Format.rupiah(analytics.savings),
-                        style: TextStyle(
-                          fontSize: 21,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.6,
-                          fontFeatures: AppTheme.tabularFigures,
-                          color: analytics.savings >= 0 ? AppColors.primary : AppColors.expense,
-                        ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withAlpha(36),
+                        borderRadius: BorderRadius.circular(999),
                       ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: AppCard(
-                  backgroundColor: AppColors.tertiarySoft,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Porsi ditabung',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.onTertiaryContainer,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        Format.percent(savingsRate, 1),
+                      child: Text(
+                        'Tabungan ${Format.percent(savingsRate, 1)}',
                         style: const TextStyle(
-                          fontSize: 21,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.6,
-                          color: AppColors.tertiary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
                           fontFeatures: AppTheme.tabularFigures,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  Format.rupiah(analytics.savings),
+                  style: const TextStyle(
+                    fontSize: 34,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -1.1,
+                    color: Colors.white,
+                    fontFeatures: AppTheme.tabularFigures,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.only(top: 14),
+                  decoration: BoxDecoration(
+                    border: Border(top: BorderSide(color: Colors.white.withAlpha(42))),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Uang masuk',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.white.withAlpha(200),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              Format.rupiah(analytics.income),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFFA7F3D0),
+                                fontFeatures: AppTheme.tabularFigures,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Uang keluar',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.white.withAlpha(200),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              Format.rupiah(analytics.expense),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFFFECACA),
+                                fontFeatures: AppTheme.tabularFigures,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 14),
 
@@ -406,8 +397,13 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                Builder(
-                  builder: (context) {
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 280),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  child: Builder(
+                    key: ValueKey(_dailyTrend),
+                    builder: (context) {
                     if (_dailyTrend) {
                       final flow = analytics.dailyFlow.length > 14
                           ? analytics.dailyFlow.sublist(analytics.dailyFlow.length - 14)
@@ -465,6 +461,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                       ],
                     );
                   },
+                ),
                 ),
               ],
             ),
@@ -617,28 +614,13 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
           ),
           const SizedBox(height: 14),
 
-          // Additional Insights
-          AppCard(
-            backgroundColor: AppColors.surfaceContainerLow,
+          // Additional Insights (clean flat section, no extra card box)
+          const SectionHeader(title: 'Catatan pola belanjamu'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
-                  children: [
-                    Icon(Icons.lightbulb_outline_rounded, color: AppColors.primary, size: 20),
-                    SizedBox(width: 8),
-                    Text(
-                      'Catatan pola belanjamu',
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textPrimary,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
                 _BulletLine(analytics.weekdayWeekendSummary),
                 _BulletLine(
                   analytics.categorySlices.isNotEmpty
@@ -653,75 +635,56 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 14),
 
-          // Export Card
-          AppCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          // Export Section (clean flat action bar)
+          const SectionHeader(title: 'Simpan laporan'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(
               children: [
-                const Text(
-                  'Simpan laporan keuanganmu',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textPrimary,
-                    letterSpacing: -0.2,
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: () => _exportFile('csv'),
+                    icon: const Icon(Icons.download_rounded, size: 17),
+                    label: const Text('CSV'),
+                    style: ButtonStyle(
+                      minimumSize: const WidgetStatePropertyAll(Size(0, 50)),
+                      padding: const WidgetStatePropertyAll(
+                        EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      shape: expressiveHorizontalGroupShape(0, 3),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Unduh semua catatanmu dalam bentuk CSV, JSON, atau PDF buat arsip pribadi.',
-                  style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: () => _exportFile('json'),
+                    icon: const Icon(Icons.data_object_rounded, size: 17),
+                    label: const Text('JSON'),
+                    style: ButtonStyle(
+                      minimumSize: const WidgetStatePropertyAll(Size(0, 50)),
+                      padding: const WidgetStatePropertyAll(
+                        EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      shape: expressiveHorizontalGroupShape(1, 3),
+                    ),
+                  ),
                 ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        onPressed: () => _exportFile('csv'),
-                        icon: const Icon(Icons.download_rounded, size: 17),
-                        label: const Text('CSV'),
-                        style: ButtonStyle(
-                          minimumSize: const WidgetStatePropertyAll(Size(0, 50)),
-                          padding: const WidgetStatePropertyAll(
-                            EdgeInsets.symmetric(horizontal: 8),
-                          ),
-                          shape: expressiveHorizontalGroupShape(0, 3),
-                        ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () => _exportFile('pdf'),
+                    icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
+                    label: const Text('PDF'),
+                    style: ButtonStyle(
+                      minimumSize: const WidgetStatePropertyAll(Size(0, 50)),
+                      padding: const WidgetStatePropertyAll(
+                        EdgeInsets.symmetric(horizontal: 8),
                       ),
+                      shape: expressiveHorizontalGroupShape(2, 3),
                     ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        onPressed: () => _exportFile('json'),
-                        icon: const Icon(Icons.data_object_rounded, size: 17),
-                        label: const Text('JSON'),
-                        style: ButtonStyle(
-                          minimumSize: const WidgetStatePropertyAll(Size(0, 50)),
-                          padding: const WidgetStatePropertyAll(
-                            EdgeInsets.symmetric(horizontal: 8),
-                          ),
-                          shape: expressiveHorizontalGroupShape(1, 3),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: () => _exportFile('pdf'),
-                        icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
-                        label: const Text('PDF'),
-                        style: ButtonStyle(
-                          minimumSize: const WidgetStatePropertyAll(Size(0, 50)),
-                          padding: const WidgetStatePropertyAll(
-                            EdgeInsets.symmetric(horizontal: 8),
-                          ),
-                          shape: expressiveHorizontalGroupShape(2, 3),
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),

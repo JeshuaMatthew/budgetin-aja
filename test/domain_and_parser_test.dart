@@ -6,6 +6,7 @@ import 'package:budgetin_aja/data/budget_repository.dart';
 import 'package:budgetin_aja/domain/forecast.dart';
 import 'package:budgetin_aja/domain/insight.dart';
 import 'package:budgetin_aja/notifications/notification_service.dart';
+import 'package:budgetin_aja/services/ai/gemini_transaction_service.dart';
 import 'package:budgetin_aja/services/ai/receipt_parser.dart';
 import 'package:budgetin_aja/services/ai/voice_transaction_parser.dart';
 import 'package:budgetin_aja/services/export/report_exporter.dart';
@@ -211,6 +212,45 @@ void main() {
       expect(await NotificationService.isReminderDismissedToday(day), isFalse);
       await NotificationService.dismissReminderToday(day);
       expect(await NotificationService.isReminderDismissedToday(day), isTrue);
+    });
+  });
+
+  group('GeminiTransactionService', () {
+    test('formats voice transcript with local parser fallback when API key is empty',
+        () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final res = await GeminiTransactionService.formatVoiceTranscript(
+        'Beli kopi susu dua puluh lima ribu pakai DANA',
+        availableCategories: const ['Makan', 'Ngopi'],
+        availableAccounts: const ['Tunai', 'DANA'],
+      );
+      expect(res, isNotNull);
+      expect(res!.usedCloudAi, isFalse);
+      expect(res.draft.amount, 25000);
+      expect(res.draft.type, TxType.expense);
+      expect(res.draft.suggestedCategoryKeyword, 'ngopi');
+      expect(res.draft.suggestedAccountKeyword, 'dana');
+    });
+
+    test('returns null for empty voice transcript', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final res = await GeminiTransactionService.formatVoiceTranscript('   ');
+      expect(res, isNull);
+    });
+
+    test('formats receipt text with local parser fallback when API key is empty',
+        () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final res = await GeminiTransactionService.formatReceipt(
+        ocrText: 'WARTEG BAHARI\nTotal Bayar Rp 18.000\nQRIS DANA',
+        availableCategories: const ['Makan', 'Ngopi'],
+        availableAccounts: const ['Tunai', 'DANA'],
+      );
+      expect(res, isNotNull);
+      expect(res!.usedCloudAi, isFalse);
+      expect(res.draft.amount, 18000);
+      expect(res.draft.type, TxType.expense);
+      expect(res.draft.suggestedAccountKeyword, 'dana');
     });
   });
 }

@@ -121,26 +121,6 @@ class PendingTransactionsNotifier extends StateNotifier<List<PendingTransactionI
         state = list
             .map((e) => PendingTransactionItem.fromJson(e as Map<String, dynamic>))
             .toList();
-      } else {
-        final now = DateTime.now();
-        state = [
-          PendingTransactionItem(
-            id: 'demo_sync_gopay_1',
-            source: 'GoPay',
-            amount: 18000,
-            type: 'EXPENSE',
-            description: 'Pembayaran QRIS Chatime Kampus',
-            date: now.subtract(const Duration(hours: 3)),
-          ),
-          PendingTransactionItem(
-            id: 'demo_sync_bca_2',
-            source: 'BCA mobile',
-            amount: 35000,
-            type: 'EXPENSE',
-            description: 'QRIS Warteg Bahari',
-            date: now.subtract(const Duration(hours: 6)),
-          ),
-        ];
       }
     } catch (_) {}
   }

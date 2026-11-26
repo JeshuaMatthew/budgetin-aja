@@ -373,7 +373,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     if (cloud.isSignedIn && !cloud.isFirebaseAdmin) {
       final fbUser = cloud.firebaseUser;
       return Scaffold(
-        backgroundColor: AppColors.background,
+        backgroundColor: Colors.transparent,
         appBar: AppBar(
           title: const Text('Verifikasi Pembayaran'),
           leading: IconButton(
@@ -472,7 +472,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         allSubmissions.where((s) => s.status == PaymentStatus.rejected.code).toList();
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('Verifikasi Pembayaran'),
         leading: IconButton(

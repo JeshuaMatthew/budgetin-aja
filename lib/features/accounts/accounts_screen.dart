@@ -35,7 +35,7 @@ class AccountsScreen extends ConsumerWidget {
     final anyNegative = lowAccounts.any((a) => a.isNegative);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('Dompet & Rekening'),
         leading: IconButton(
