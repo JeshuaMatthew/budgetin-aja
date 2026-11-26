@@ -2,7 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+import '../../core/config/env_config.dart';
 import 'firebase_bridge.dart';
+
+Future<bool>? _initFuture;
 
 Future<JSObject?> _waitForBridge() async {
   for (var i = 0; i < 40; i++) {
@@ -17,9 +20,19 @@ Future<JSObject?> _waitForBridge() async {
   return null;
 }
 
+Future<bool> _ensureInitialized(JSObject bridge) {
+  return _initFuture ??= () async {
+    await EnvConfig.load();
+    if (!EnvConfig.isFirebaseConfigured) return false;
+    final payload = jsonEncode(EnvConfig.firebaseConfigMap());
+    return bridge.callMethod<JSBoolean>('init'.toJS, payload.toJS).toDart;
+  }();
+}
+
 Future<bool> isConfigured() async {
   final bridge = await _waitForBridge();
-  return bridge != null;
+  if (bridge == null) return false;
+  return _ensureInitialized(bridge);
 }
 
 Future<FirebaseAuthUserInfo?> getCurrentUser() async {

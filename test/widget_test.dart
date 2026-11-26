@@ -7,6 +7,8 @@ import 'package:budgetin_aja/core/theme/app_colors.dart';
 import 'package:budgetin_aja/core/theme/app_theme.dart';
 import 'package:budgetin_aja/core/widgets/common.dart';
 import 'package:budgetin_aja/core/widgets/expressive_shapes.dart';
+import 'package:budgetin_aja/data/app_database.dart';
+import 'package:budgetin_aja/data/default_categories.dart';
 import 'package:budgetin_aja/features/onboarding/onboarding_screen.dart';
 
 Future<void> _pumpExpressiveFrames(WidgetTester tester) async {
@@ -69,7 +71,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Budgetin Aja'), findsOneWidget);
-    expect(find.text('Coba Akun Contoh'), findsOneWidget);
+    expect(find.text('Coba Akun Contoh'), findsNothing);
     expect(find.text('Masuk'), findsWidgets);
     expect(find.byType(TextField), findsWidgets);
     expect(tester.takeException(), isNull);
@@ -95,7 +97,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Demo account navigates all tabs cleanly on desktop and mobile',
+  testWidgets('Signed-in user navigates all tabs cleanly on desktop and mobile',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(1440, 900);
@@ -103,11 +105,47 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    final db = AppDatabase.instance;
+    await db.ensureInitialized();
+    final testUser = AppUser(
+      id: db.nextId('users'),
+      name: 'Nadia Putri',
+      email: 'nadia@kampus.ac.id',
+      passwordHash: hashPasswordSync('rahasia123'),
+      onboarded: true,
+      status: 'Mahasiswa',
+      monthlyIncome: 2500000,
+      moneySources: const ['Orang tua'],
+      financialGoals: const ['Menabung'],
+      dailyReminder: true,
+      privacyConsentAccepted: false,
+      subscriptionTier: SubscriptionTier.free.code,
+      trialUsed: false,
+      aiQuotaUsedToday: 0,
+      createdAt: DateTime.now(),
+    );
+    db.users.add(testUser);
+    for (final spec in kDefaultCategories) {
+      db.categories.add(
+        CategoryModel(
+          id: db.nextId('categories'),
+          userId: testUser.id,
+          name: spec.name,
+          type: spec.type,
+          icon: spec.icon,
+          colorIndex: spec.colorIndex,
+        ),
+      );
+    }
+
     await tester.pumpWidget(const ProviderScope(child: BudgetinAjaApp()));
     await _pumpExpressiveFrames(tester);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Coba Akun Contoh'));
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'nadia@kampus.ac.id');
+    await tester.enterText(fields.at(1), 'rahasia123');
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Masuk'));
     await _pumpExpressiveFrames(tester);
 
     // Dashboard
@@ -118,7 +156,7 @@ void main() {
     for (final label in ['Transaksi', 'Budget', 'Laporan', 'Profil']) {
       await tester.tap(find.text(label).first);
       await _pumpExpressiveFrames(tester);
-      expect(tester.takeException(), isNull);
+      expect(tester.takeException(), isNull, reason: 'Mobile tab: $label');
     }
 
     // Switch to mobile viewport and verify bottom NavigationBar

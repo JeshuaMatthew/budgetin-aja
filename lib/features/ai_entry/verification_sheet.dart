@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/expressive_motion.dart';
 import '../../core/utils/format.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/common.dart';
@@ -38,7 +39,7 @@ class VerificationSheet extends ConsumerStatefulWidget {
   final VerificationDraft draft;
 
   static Future<void> show(BuildContext context, VerificationDraft draft) {
-    return showModalBottomSheet<void>(
+    return showExpressiveModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,

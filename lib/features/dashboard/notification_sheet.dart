@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/expressive_motion.dart';
 import '../../core/widgets/common.dart';
 import '../../state/notification_providers.dart';
 
@@ -9,7 +10,7 @@ class NotificationSheet extends ConsumerWidget {
   const NotificationSheet({super.key});
 
   static Future<void> show(BuildContext context) {
-    return showModalBottomSheet<void>(
+    return showExpressiveModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,

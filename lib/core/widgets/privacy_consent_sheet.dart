@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
+import '../theme/expressive_motion.dart';
 import 'common.dart';
 
 class PrivacyConsentSheet extends StatelessWidget {
   const PrivacyConsentSheet({super.key});
 
   static Future<bool> show(BuildContext context) async {
-    final res = await showModalBottomSheet<bool>(
+    final res = await showExpressiveModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,

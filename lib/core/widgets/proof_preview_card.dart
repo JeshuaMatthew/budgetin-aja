@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
+import '../theme/expressive_motion.dart';
 
 class ProofImagePreview extends StatelessWidget {
   const ProofImagePreview({
@@ -109,7 +110,7 @@ class ZoomableProofDialog extends StatelessWidget {
     required String fileName,
     required String title,
   }) {
-    return showDialog<void>(
+    return showExpressiveDialog<void>(
       context: context,
       builder: (_) => ZoomableProofDialog(
         proofDataUrl: proofDataUrl,

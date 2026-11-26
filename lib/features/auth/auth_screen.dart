@@ -124,27 +124,6 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     }
   }
 
-  Future<void> _loginDemo() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final user = await ref.read(authRepoProvider).login(
-            email: 'demo@kampus.ac.id',
-            password: 'demo123',
-          );
-      if (!mounted) return;
-      ref.read(currentUserIdProvider.notifier).state = user.id;
-      context.go(user.onboarded ? '/home' : '/onboarding');
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final cloud = ref.watch(firebaseSyncProvider);
@@ -337,35 +316,19 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                 )
                               : Text(_isRegister ? 'Buat Akun' : 'Masuk'),
                         ),
-                        if (!_isRegister) ...[
+                        if (!_isRegister && cloud.firebaseAvailable) ...[
                           const SizedBox(height: 18),
                           const Divider(height: 1),
                           const SizedBox(height: 18),
-                          if (cloud.firebaseAvailable) ...[
-                            FilledButton.tonalIcon(
-                              onPressed: _loading ? null : _loginGoogle,
-                              icon: const Icon(Icons.login_rounded, size: 18),
-                              label: const Text('Lanjut dengan Google'),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: AppColors.primarySoft,
-                                foregroundColor: AppColors.onPrimaryContainer,
-                                minimumSize: const Size.fromHeight(48),
-                              ),
+                          FilledButton.tonalIcon(
+                            onPressed: _loading ? null : _loginGoogle,
+                            icon: const Icon(Icons.login_rounded, size: 18),
+                            label: const Text('Lanjut dengan Google'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.primarySoft,
+                              foregroundColor: AppColors.onPrimaryContainer,
+                              minimumSize: const Size.fromHeight(48),
                             ),
-                            const SizedBox(height: 10),
-                          ],
-                          OutlinedButton(
-                            onPressed: _loading ? null : _loginDemo,
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor: AppColors.surfaceContainerLow,
-                            ),
-                            child: const Text('Coba Akun Contoh'),
-                          ),
-                          const SizedBox(height: 10),
-                          const Text(
-                            'Atau langsung masuk pakai akun contoh untuk lihat tampilannya dulu.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
                           ),
                         ],
                       ],

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/expressive_motion.dart';
 import 'core/widgets/expressive_shapes.dart';
 import 'data/app_database.dart';
 import 'data/providers.dart';
@@ -60,11 +61,17 @@ class _BudgetinAjaAppState extends ConsumerState<BudgetinAjaApp> {
       routes: [
         GoRoute(
           path: '/auth',
-          builder: (_, __) => const AuthScreen(),
+          pageBuilder: (context, state) => expressiveRoutePage(
+            key: state.pageKey,
+            child: const AuthScreen(),
+          ),
         ),
         GoRoute(
           path: '/onboarding',
-          builder: (_, __) => const OnboardingScreen(),
+          pageBuilder: (context, state) => expressiveRoutePage(
+            key: state.pageKey,
+            child: const OnboardingScreen(),
+          ),
         ),
         ShellRoute(
           builder: (context, state, child) => _AppShell(
@@ -74,41 +81,68 @@ class _BudgetinAjaAppState extends ConsumerState<BudgetinAjaApp> {
           routes: [
             GoRoute(
               path: '/home',
-              pageBuilder: (_, __) => const NoTransitionPage(child: DashboardScreen()),
+              pageBuilder: (context, state) => expressiveTabPage(
+                key: state.pageKey,
+                child: const DashboardScreen(),
+              ),
             ),
             GoRoute(
               path: '/transactions',
-              pageBuilder: (_, __) => const NoTransitionPage(child: TransactionsScreen()),
+              pageBuilder: (context, state) => expressiveTabPage(
+                key: state.pageKey,
+                child: const TransactionsScreen(),
+              ),
             ),
             GoRoute(
               path: '/budget',
-              pageBuilder: (_, __) => const NoTransitionPage(child: BudgetScreen()),
+              pageBuilder: (context, state) => expressiveTabPage(
+                key: state.pageKey,
+                child: const BudgetScreen(),
+              ),
             ),
             GoRoute(
               path: '/analytics',
-              pageBuilder: (_, __) => const NoTransitionPage(child: AnalyticsScreen()),
+              pageBuilder: (context, state) => expressiveTabPage(
+                key: state.pageKey,
+                child: const AnalyticsScreen(),
+              ),
             ),
             GoRoute(
               path: '/profile',
-              pageBuilder: (_, __) => const NoTransitionPage(child: ProfileScreen()),
+              pageBuilder: (context, state) => expressiveTabPage(
+                key: state.pageKey,
+                child: const ProfileScreen(),
+              ),
             ),
           ],
         ),
         GoRoute(
           path: '/transactions/accounts',
-          builder: (_, __) => const _WidePageWrapper(child: AccountsScreen()),
+          pageBuilder: (context, state) => expressiveRoutePage(
+            key: state.pageKey,
+            child: const _WidePageWrapper(child: AccountsScreen()),
+          ),
         ),
         GoRoute(
           path: '/sync',
-          builder: (_, __) => const _WidePageWrapper(child: SyncHubScreen()),
+          pageBuilder: (context, state) => expressiveRoutePage(
+            key: state.pageKey,
+            child: const _WidePageWrapper(child: SyncHubScreen()),
+          ),
         ),
         GoRoute(
           path: '/subscription',
-          builder: (_, __) => const _WidePageWrapper(child: SubscriptionScreen()),
+          pageBuilder: (context, state) => expressiveRoutePage(
+            key: state.pageKey,
+            child: const _WidePageWrapper(child: SubscriptionScreen()),
+          ),
         ),
         GoRoute(
           path: '/admin',
-          builder: (_, __) => const _WidePageWrapper(child: AdminScreen()),
+          pageBuilder: (context, state) => expressiveRoutePage(
+            key: state.pageKey,
+            child: const _WidePageWrapper(child: AdminScreen()),
+          ),
         ),
       ],
     );
@@ -122,16 +156,6 @@ class _BudgetinAjaAppState extends ConsumerState<BudgetinAjaApp> {
     final authRepo = ref.read(authRepoProvider);
     var userId = ref.read(currentUserIdProvider);
     userId ??= await authRepo.restoreSession();
-
-    if (userId == null && Uri.base.queryParameters['autostart'] == '1') {
-      try {
-        final demo = await authRepo.login(
-          email: 'demo@kampus.ac.id',
-          password: 'demo123',
-        );
-        userId = demo.id;
-      } catch (_) {}
-    }
 
     if (!mounted) return;
     ref.read(currentUserIdProvider.notifier).state = userId;

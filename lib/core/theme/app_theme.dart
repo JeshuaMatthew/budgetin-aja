@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'app_colors.dart';
+import 'expressive_motion.dart';
 
 class AppTheme {
   AppTheme._();
@@ -159,6 +160,17 @@ class AppTheme {
       fontFamily: 'PlusJakartaSans',
       textTheme: textTheme,
       scaffoldBackgroundColor: AppColors.background,
+      splashFactory: InkSparkle.splashFactory,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: ExpressivePageTransitionsBuilder(),
+          TargetPlatform.iOS: ExpressivePageTransitionsBuilder(),
+          TargetPlatform.windows: ExpressivePageTransitionsBuilder(),
+          TargetPlatform.macOS: ExpressivePageTransitionsBuilder(),
+          TargetPlatform.linux: ExpressivePageTransitionsBuilder(),
+          TargetPlatform.fuchsia: ExpressivePageTransitionsBuilder(),
+        },
+      ),
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.background,
         foregroundColor: AppColors.textPrimary,

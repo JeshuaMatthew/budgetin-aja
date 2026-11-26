@@ -23,24 +23,10 @@ import {
   onSnapshot,
 } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-firestore.js';
 
-const firebaseConfig = {
-  projectId: 'bold-notch-rg33w',
-  appId: '1:995195703798:web:5c373e4cef599f933e77d7',
-  apiKey: 'AIzaSyA5WZwT7AVYLsbjrM4M1CT8Ui1VswWAemU',
-  authDomain: 'bold-notch-rg33w.firebaseapp.com',
-  firestoreDatabaseId: 'ai-studio-budgetinaja-c01ccc24-5757-4d39-a3a4-7b4a609c94d0',
-  storageBucket: 'bold-notch-rg33w.firebasestorage.app',
-  messagingSenderId: '995195703798',
-  measurementId: '',
-  oAuthClientId: '995195703798-o3qe0g9b4gkh16tfernoed22u8h684k0.apps.googleusercontent.com',
-  recaptchaSiteKey: '',
-};
-
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const db = firebaseConfig.firestoreDatabaseId
-  ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
-  : getFirestore(app);
+let app = null;
+let auth = null;
+let db = null;
+let adminEmail = '';
 
 const OperationType = {
   CREATE: 'create',
@@ -77,6 +63,7 @@ function handleFirestoreError(error, operationType, path) {
 }
 
 async function testConnection() {
+  if (!db) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
@@ -85,7 +72,6 @@ async function testConnection() {
     }
   }
 }
-testConnection();
 
 const unsubMap = new Map();
 let authListeners = new Set();
@@ -103,22 +89,24 @@ function serializeAuthUser(user) {
 let initialAuthResolved = false;
 let initialAuthPromiseResolvers = [];
 
-onAuthStateChanged(auth, (user) => {
-  initialAuthResolved = true;
-  for (const r of initialAuthPromiseResolvers) {
-    r(user);
-  }
-  initialAuthPromiseResolvers = [];
-  const payload = JSON.stringify(serializeAuthUser(user));
-  for (const cb of authListeners) {
-    try {
-      cb(payload);
-    } catch (_) {}
-  }
-});
+function setupAuthListeners() {
+  onAuthStateChanged(auth, (user) => {
+    initialAuthResolved = true;
+    for (const r of initialAuthPromiseResolvers) {
+      r(user);
+    }
+    initialAuthPromiseResolvers = [];
+    const payload = JSON.stringify(serializeAuthUser(user));
+    for (const cb of authListeners) {
+      try {
+        cb(payload);
+      } catch (_) {}
+    }
+  });
 
-// Handle redirect sign-in result if popup fell back to redirect
-getRedirectResult(auth).catch(() => null);
+  // Handle redirect sign-in result if popup fell back to redirect
+  getRedirectResult(auth).catch(() => null);
+}
 
 function waitForInitialAuth() {
   if (initialAuthResolved) return Promise.resolve(auth.currentUser);
@@ -139,8 +127,42 @@ function colRefFromPath(path) {
 }
 
 window.budgetinFirebase = {
+  init(configJson) {
+    if (app && auth && db) return true;
+    try {
+      const cfg = typeof configJson === 'string' ? JSON.parse(configJson) : configJson;
+      if (!cfg || !cfg.projectId || !cfg.appId || !cfg.apiKey) {
+        return false;
+      }
+      adminEmail = cfg.adminEmail || '';
+      const firebaseConfig = {
+        projectId: cfg.projectId,
+        appId: cfg.appId,
+        apiKey: cfg.apiKey,
+        authDomain: cfg.authDomain || '',
+        firestoreDatabaseId: cfg.firestoreDatabaseId || '',
+        storageBucket: cfg.storageBucket || '',
+        messagingSenderId: cfg.messagingSenderId || '',
+        measurementId: cfg.measurementId || '',
+        oAuthClientId: cfg.oAuthClientId || '',
+        recaptchaSiteKey: cfg.recaptchaSiteKey || '',
+      };
+      app = initializeApp(firebaseConfig);
+      auth = getAuth(app);
+      db = firebaseConfig.firestoreDatabaseId
+        ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
+        : getFirestore(app);
+      setupAuthListeners();
+      testConnection();
+      return true;
+    } catch (e) {
+      console.error('Failed to initialize Firebase from .env config:', e);
+      return false;
+    }
+  },
+
   isConfigured() {
-    return true;
+    return !!(app && auth && db);
   },
 
   async getCurrentUserJson() {
@@ -179,7 +201,7 @@ window.budgetinFirebase = {
   async checkIsAdmin() {
     const user = auth.currentUser;
     if (!user) return false;
-    if (user.emailVerified && user.email === 'jeshuamatthewhsgl@gmail.com') {
+    if (adminEmail && user.emailVerified && user.email === adminEmail) {
       return true;
     }
     const path = `admins/${user.uid}`;

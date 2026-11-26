@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/expressive_motion.dart';
 import '../../core/utils/format.dart';
 import '../../core/utils/validators.dart';
 import '../../core/utils/web_file_helper.dart';
@@ -45,7 +46,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   void _showIncomeDialog(AppUser user) {
     final ctrl = TextEditingController(text: '${user.monthlyIncome}');
-    showDialog<void>(
+    showExpressiveDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Pemasukan bulanan'),
@@ -90,7 +91,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final nameCtrl = TextEditingController();
     var newType = CategoryType.expense;
 
-    showModalBottomSheet<void>(
+    showExpressiveModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
@@ -251,7 +252,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   void _showNotificationsSheet(AppUser user) {
-    showModalBottomSheet<void>(
+    showExpressiveModalBottomSheet<void>(
       context: context,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
@@ -419,7 +420,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   void _showPrivacyDialog(AppUser user) {
     final hasCloud =
         SubscriptionRepository.hasPremiumAccess(user) && user.isFirebaseBacked;
-    showDialog<void>(
+    showExpressiveDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Privasi & Penyimpanan Data'),
@@ -443,7 +444,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final newCtrl = TextEditingController();
     String? err;
 
-    showDialog<void>(
+    showExpressiveDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) => AlertDialog(
@@ -504,7 +505,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   void _confirmLogout() {
-    showDialog<void>(
+    showExpressiveDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Keluar dari akun?'),

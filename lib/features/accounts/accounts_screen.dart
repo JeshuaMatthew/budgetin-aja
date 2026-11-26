@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/expressive_motion.dart';
 import '../../core/utils/format.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/common.dart';
@@ -293,7 +294,7 @@ class AccountSheet extends ConsumerStatefulWidget {
   final AccountModel? editAccount;
 
   static Future<void> show(BuildContext context, {AccountModel? editAccount}) {
-    return showModalBottomSheet<void>(
+    return showExpressiveModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,

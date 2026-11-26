@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/expressive_motion.dart';
 import '../../core/utils/web_file_helper.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/expressive_shapes.dart';
@@ -23,7 +24,7 @@ class VoiceEntrySheet extends ConsumerStatefulWidget {
       ref.read(subscriptionRepoProvider).acceptPrivacyConsent(user.id);
     }
     if (!context.mounted) return;
-    await showModalBottomSheet<void>(
+    await showExpressiveModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,

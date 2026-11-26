@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/expressive_motion.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/proof_preview_card.dart';
@@ -54,7 +55,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     final reasonCtrl = TextEditingController(
       text: 'Nominal atau bukti transfer tidak sesuai, silakan unggah ulang.',
     );
-    showDialog<void>(
+    showExpressiveDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Tolak Bukti Pembayaran'),
@@ -115,7 +116,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     final emailCtrl = TextEditingController();
     final labelCtrl = TextEditingController(text: 'Tim Admin Budgetin Aja');
 
-    showDialog<void>(
+    showExpressiveDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Tambah Admin Baru'),

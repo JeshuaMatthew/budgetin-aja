@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/expressive_motion.dart';
 import '../../core/utils/format.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/charts.dart';
@@ -65,13 +66,15 @@ class BudgetScreen extends ConsumerWidget {
                     children: [
                       Icon(Icons.auto_awesome_rounded, color: AppColors.primary, size: 20),
                       SizedBox(width: 8),
-                      Text(
-                        'Rekomendasi pembagian',
-                        style: TextStyle(
-                          fontSize: 16.5,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary,
-                          letterSpacing: -0.2,
+                      Expanded(
+                        child: Text(
+                          'Rekomendasi pembagian',
+                          style: TextStyle(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary,
+                            letterSpacing: -0.2,
+                          ),
                         ),
                       ),
                     ],
@@ -342,7 +345,7 @@ class _BudgetSheet extends ConsumerStatefulWidget {
   final List<BudgetRecommendation>? prefill;
 
   static Future<void> show(BuildContext context, {List<BudgetRecommendation>? prefill}) {
-    return showModalBottomSheet<void>(
+    return showExpressiveModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
@@ -570,7 +573,7 @@ class _GoalSheet extends ConsumerStatefulWidget {
   final SavingsGoalModel? editGoal;
 
   static Future<void> show(BuildContext context, {SavingsGoalModel? editGoal}) {
-    return showModalBottomSheet<void>(
+    return showExpressiveModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
