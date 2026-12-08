@@ -113,6 +113,17 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       _error = null;
     });
     try {
+      var cloud = ref.read(firebaseSyncProvider);
+      if (!cloud.firebaseAvailable) {
+        await ref.read(firebaseSyncProvider.notifier).initialize();
+        if (!mounted) return;
+        cloud = ref.read(firebaseSyncProvider);
+      }
+      if (!cloud.firebaseAvailable) {
+        throw Exception(
+          'Layanan Google / Firebase belum terhubung. Periksa konfigurasi .env lalu muat ulang.',
+        );
+      }
       final user = await ref.read(firebaseSyncProvider.notifier).signInWithGoogle();
       if (!mounted) return;
       context.go(user.onboarded ? '/home' : '/onboarding');
@@ -302,18 +313,47 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                   ),
                           ),
                         ),
-                        if (!_isRegister && cloud.firebaseAvailable) ...[
-                          const SizedBox(height: 18),
-                          const Divider(height: 1),
-                          const SizedBox(height: 18),
-                          FilledButton.tonalIcon(
-                            onPressed: _loading ? null : _loginGoogle,
-                            icon: const Icon(Icons.login_rounded, size: 18),
-                            label: const Text('Lanjut dengan Google'),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: AppColors.primarySoft,
-                              foregroundColor: AppColors.onPrimaryContainer,
-                              minimumSize: const Size.fromHeight(48),
+                        const SizedBox(height: 18),
+                        Row(
+                          children: [
+                            const Expanded(child: Divider(height: 1)),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              child: Text(
+                                'atau',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textTertiary,
+                                ),
+                              ),
+                            ),
+                            const Expanded(child: Divider(height: 1)),
+                          ],
+                        ),
+                        const SizedBox(height: 18),
+                        OutlinedButton.icon(
+                          onPressed: _loading ? null : _loginGoogle,
+                          icon: const _GoogleMarkIcon(size: 18),
+                          label: Text(
+                            _isRegister
+                                ? 'Daftar dengan Google'
+                                : 'Masuk dengan Google',
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: AppColors.surface,
+                            foregroundColor: AppColors.textPrimary,
+                            minimumSize: const Size.fromHeight(50),
+                          ),
+                        ),
+                        if (!cloud.firebaseAvailable) ...[
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Menunggu koneksi layanan Google...',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.textTertiary,
                             ),
                           ),
                         ],
@@ -328,4 +368,60 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       ),
     );
   }
+}
+
+class _GoogleMarkIcon extends StatelessWidget {
+  const _GoogleMarkIcon({this.size = 18});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(painter: _GoogleMarkPainter()),
+    );
+  }
+}
+
+class _GoogleMarkPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final stroke = w * 0.20;
+    final rect = Rect.fromLTWH(
+      stroke / 2,
+      stroke / 2,
+      w - stroke,
+      h - stroke,
+    );
+
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.butt;
+
+    // Red (top)
+    paint.color = const Color(0xFFEA4335);
+    canvas.drawArc(rect, -2.55, 1.85, false, paint);
+    // Yellow (left)
+    paint.color = const Color(0xFFFBBC05);
+    canvas.drawArc(rect, 2.35, 1.40, false, paint);
+    // Green (bottom)
+    paint.color = const Color(0xFF34A853);
+    canvas.drawArc(rect, 0.72, 1.65, false, paint);
+    // Blue (right arc + crossbar)
+    paint.color = const Color(0xFF4285F4);
+    canvas.drawArc(rect, -0.08, 0.85, false, paint);
+    canvas.drawLine(
+      Offset(w * 0.52, h * 0.50),
+      Offset(w - stroke * 0.15, h * 0.50),
+      paint..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

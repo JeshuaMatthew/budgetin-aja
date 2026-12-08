@@ -1,5 +1,8 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:budgetin_aja/data/app_database.dart';
 import 'package:budgetin_aja/data/budget_repository.dart';
@@ -10,8 +13,11 @@ import 'package:budgetin_aja/services/ai/gemini_transaction_service.dart';
 import 'package:budgetin_aja/services/ai/receipt_parser.dart';
 import 'package:budgetin_aja/services/ai/voice_transaction_parser.dart';
 import 'package:budgetin_aja/services/export/report_exporter.dart';
+import 'package:budgetin_aja/services/storage/vercel_blob_service.dart';
+import 'package:budgetin_aja/services/sync/android_notification_sync_service.dart';
 import 'package:budgetin_aja/services/sync/bank_statement_parser.dart';
 import 'package:budgetin_aja/services/sync/notification_parser.dart';
+import 'package:budgetin_aja/state/sync_providers.dart';
 
 void main() {
   group('ForecastCalculator', () {
@@ -99,6 +105,61 @@ void main() {
       expect(parsed!.amount, 500000);
       expect(parsed.type, TxType.income);
       expect(parsed.suggestedAccountType, AccountType.bank);
+    });
+
+    test('NotificationParser.parseSystemNotification parses known e-wallet & ignores chat/promo spam', () {
+      final danaTx = NotificationParser.parseSystemNotification(
+        packageName: 'id.dana',
+        appName: 'DANA',
+        title: 'Pembayaran Berhasil',
+        body: 'Kamu bayar QRIS di Kopi Kenangan sebesar Rp28.000',
+      );
+      expect(danaTx, isNotNull);
+      expect(danaTx!.sourceApp, 'DANA');
+      expect(danaTx.amount, 28000);
+      expect(danaTx.type, TxType.expense);
+      expect(danaTx.suggestedAccountType, AccountType.ewallet);
+      expect(danaTx.suggestedCategoryKeyword, 'ngopi');
+
+      final waChat = NotificationParser.parseSystemNotification(
+        packageName: 'com.whatsapp',
+        appName: 'WhatsApp',
+        title: 'Budi',
+        body: 'Transfer Rp50.000 berhasil ya bro',
+      );
+      expect(waChat, isNull);
+
+      final promoSpam = NotificationParser.parseSystemNotification(
+        packageName: 'id.dana',
+        appName: 'DANA',
+        title: 'Promo Spesial!',
+        body: 'Klaim sekarang voucher diskon Rp25.000 buat jajan',
+      );
+      expect(promoSpam, isNull);
+    });
+
+    test('Disables notification detection on iOS and enables native bridge only on Android', () async {
+      SharedPreferences.setMockInitialValues({});
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        expect(AndroidNotificationSyncService.isSupported, isFalse);
+        expect(AndroidNotificationSyncService.isNotificationFeatureDisabledOnPlatform, isTrue);
+        final iosNotifier = SyncSettingsNotifier();
+        await iosNotifier.setEnabled(true);
+        await iosNotifier.setAutoSave(true);
+        expect(iosNotifier.state.enabled, isFalse);
+        expect(iosNotifier.state.autoSave, isFalse);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      try {
+        expect(AndroidNotificationSyncService.isSupported, isTrue);
+        expect(AndroidNotificationSyncService.isNotificationFeatureDisabledOnPlatform, isFalse);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
 
     test('BankStatementParser parses CSV lines', () {
@@ -212,6 +273,12 @@ void main() {
       expect(await NotificationService.isReminderDismissedToday(day), isFalse);
       await NotificationService.dismissReminderToday(day);
       expect(await NotificationService.isReminderDismissedToday(day), isTrue);
+
+      expect(await NotificationService.isIncomeReminderEnabled(), isFalse);
+      await NotificationService.setIncomeReminderEnabled(true);
+      expect(await NotificationService.isIncomeReminderEnabled(), isTrue);
+      await NotificationService.setIncomeReminderTime(8, 15);
+      expect(await NotificationService.getIncomeReminderTime(), (8, 15));
     });
   });
 
@@ -251,6 +318,63 @@ void main() {
       expect(res.draft.amount, 18000);
       expect(res.draft.type, TxType.expense);
       expect(res.draft.suggestedAccountKeyword, 'dana');
+    });
+  });
+
+  group('VercelBlobService', () {
+    test('uploads proof image via custom Vercel endpoint and returns URL', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final mockClient = MockClient((req) async {
+        expect(req.method, 'POST');
+        expect(req.url.toString(), 'https://example.vercel.app/api/upload-proof');
+        final payload = jsonDecode(req.body) as Map<String, dynamic>;
+        expect(payload['fileName'], 'bukti.png');
+        expect(payload['mimeType'], 'image/png');
+        return http.Response(
+          jsonEncode({'url': 'https://abc.public.blob.vercel-storage.com/bukti-123.png'}),
+          200,
+        );
+      });
+
+      final url = await VercelBlobService.uploadProofDataUrl(
+        dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+        fileName: 'bukti.png',
+        uploadEndpointOverride: 'https://example.vercel.app/api/upload-proof',
+        client: mockClient,
+      );
+      expect(url, 'https://abc.public.blob.vercel-storage.com/bukti-123.png');
+    });
+
+    test('uploads proof image directly to Vercel Blob API with token', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final mockClient = MockClient((req) async {
+        expect(req.method, 'PUT');
+        expect(req.headers['Authorization'], 'Bearer test_rw_token');
+        expect(req.headers['x-content-type'], 'image/jpeg');
+        return http.Response(
+          jsonEncode({'url': 'https://abc.public.blob.vercel-storage.com/bukti-456.jpg'}),
+          200,
+        );
+      });
+
+      final url = await VercelBlobService.uploadProofDataUrl(
+        dataUrl: 'data:image/jpeg;base64,/9j/4AAQ',
+        fileName: 'bukti.jpg',
+        tokenOverride: 'test_rw_token',
+        client: mockClient,
+      );
+      expect(url, 'https://abc.public.blob.vercel-storage.com/bukti-456.jpg');
+    });
+  });
+
+  group('SubscriptionPlanInfo', () {
+    test('defines Rp10.000 monthly and Rp60.000 for 180 days', () {
+      final monthly = SubscriptionPlanInfo.byId('MONTHLY');
+      final semester = SubscriptionPlanInfo.byId('SEMESTER');
+      expect(monthly.price, 10000);
+      expect(monthly.durationDays, 30);
+      expect(semester.price, 60000);
+      expect(semester.durationDays, 180);
     });
   });
 }

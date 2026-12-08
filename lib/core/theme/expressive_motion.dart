@@ -2,16 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'app_theme.dart';
 
-const Curve _expressivePageCurve = Cubic(0.22, 1.06, 0.36, 1.0);
+const Curve _expressivePageCurve = Cubic(0.05, 0.7, 0.1, 1.0);
 
-Widget _buildExpressiveTransition({
+Widget _buildExpressiveTabTransition({
   required Animation<double> animation,
   required Animation<double> secondaryAnimation,
   required Widget child,
-  required Offset enterOffset,
-  required Offset exitOffset,
-  double enterScale = 0.94,
-  double exitScale = 0.96,
 }) {
   final inCurve = CurvedAnimation(
     parent: animation,
@@ -20,40 +16,75 @@ Widget _buildExpressiveTransition({
   );
   final inFade = CurvedAnimation(
     parent: animation,
-    curve: const Interval(0.0, 0.65, curve: Curves.easeOutCubic),
-    reverseCurve: const Interval(0.35, 1.0, curve: Curves.easeInCubic),
-  );
-  final outCurve = CurvedAnimation(
-    parent: secondaryAnimation,
-    curve: Curves.easeInOutCubic,
+    curve: const Interval(0.18, 0.85, curve: Curves.easeOutCubic),
+    reverseCurve: const Interval(0.0, 0.45, curve: Curves.easeInCubic),
   );
   final outFade = CurvedAnimation(
     parent: secondaryAnimation,
-    curve: const Interval(0.0, 0.55, curve: Curves.easeOut),
+    curve: const Interval(0.0, 0.35, curve: Curves.easeOut),
   );
 
   return FadeTransition(
     opacity: Tween<double>(begin: 1.0, end: 0.0).animate(outFade),
-    child: SlideTransition(
-      position: Tween<Offset>(begin: Offset.zero, end: exitOffset).animate(outCurve),
-      child: ScaleTransition(
-        scale: Tween<double>(begin: 1.0, end: exitScale).animate(outCurve),
-        child: FadeTransition(
-          opacity: inFade,
-          child: SlideTransition(
-            position: Tween<Offset>(begin: enterOffset, end: Offset.zero).animate(inCurve),
-            child: ScaleTransition(
-              scale: Tween<double>(begin: enterScale, end: 1.0).animate(inCurve),
-              child: child,
-            ),
-          ),
+    child: FadeTransition(
+      opacity: inFade,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 0.024),
+          end: Offset.zero,
+        ).animate(inCurve),
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.975, end: 1.0).animate(inCurve),
+          child: child,
         ),
       ),
     ),
   );
 }
 
-/// Material 3 Expressive page transition for top-level shell tabs (Fade-Through + Spring Scale/Slide).
+Widget _buildExpressiveRouteTransition({
+  required Animation<double> animation,
+  required Animation<double> secondaryAnimation,
+  required Widget child,
+}) {
+  final inCurve = CurvedAnimation(
+    parent: animation,
+    curve: _expressivePageCurve,
+    reverseCurve: Curves.easeInCubic,
+  );
+  final inFade = CurvedAnimation(
+    parent: animation,
+    curve: const Interval(0.0, 0.45, curve: Curves.easeOutCubic),
+    reverseCurve: const Interval(0.45, 1.0, curve: Curves.easeInCubic),
+  );
+  final outCurve = CurvedAnimation(
+    parent: secondaryAnimation,
+    curve: _expressivePageCurve,
+    reverseCurve: Curves.easeOutCubic,
+  );
+
+  return SlideTransition(
+    position: Tween<Offset>(
+      begin: Offset.zero,
+      end: const Offset(-0.06, 0),
+    ).animate(outCurve),
+    child: FadeTransition(
+      opacity: inFade,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0.14, 0),
+          end: Offset.zero,
+        ).animate(inCurve),
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.975, end: 1.0).animate(inCurve),
+          child: child,
+        ),
+      ),
+    ),
+  );
+}
+
+/// Material 3 Expressive page transition for top-level shell tabs (Fade-Through + Subtle Lift).
 CustomTransitionPage<T> expressiveTabPage<T>({
   required LocalKey key,
   required Widget child,
@@ -61,22 +92,18 @@ CustomTransitionPage<T> expressiveTabPage<T>({
   return CustomTransitionPage<T>(
     key: key,
     child: child,
-    transitionDuration: const Duration(milliseconds: 380),
-    reverseTransitionDuration: const Duration(milliseconds: 280),
+    transitionDuration: const Duration(milliseconds: 300),
+    reverseTransitionDuration: const Duration(milliseconds: 240),
     transitionsBuilder: (context, animation, secondaryAnimation, child) =>
-        _buildExpressiveTransition(
+        _buildExpressiveTabTransition(
       animation: animation,
       secondaryAnimation: secondaryAnimation,
       child: child,
-      enterOffset: const Offset(0, 0.035),
-      exitOffset: const Offset(0, -0.02),
-      enterScale: 0.955,
-      exitScale: 0.975,
     ),
   );
 }
 
-/// Material 3 Expressive page transition for pushed/standalone routes (Shared-Axis X + Spring Scale).
+/// Material 3 Expressive page transition for pushed/standalone routes (Shared-Axis X).
 CustomTransitionPage<T> expressiveRoutePage<T>({
   required LocalKey key,
   required Widget child,
@@ -84,17 +111,13 @@ CustomTransitionPage<T> expressiveRoutePage<T>({
   return CustomTransitionPage<T>(
     key: key,
     child: child,
-    transitionDuration: const Duration(milliseconds: 420),
-    reverseTransitionDuration: const Duration(milliseconds: 300),
+    transitionDuration: const Duration(milliseconds: 340),
+    reverseTransitionDuration: const Duration(milliseconds: 280),
     transitionsBuilder: (context, animation, secondaryAnimation, child) =>
-        _buildExpressiveTransition(
+        _buildExpressiveRouteTransition(
       animation: animation,
       secondaryAnimation: secondaryAnimation,
       child: child,
-      enterOffset: const Offset(0.08, 0),
-      exitOffset: const Offset(-0.04, 0),
-      enterScale: 0.945,
-      exitScale: 0.96,
     ),
   );
 }
@@ -111,14 +134,10 @@ class ExpressivePageTransitionsBuilder extends PageTransitionsBuilder {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    return _buildExpressiveTransition(
+    return _buildExpressiveRouteTransition(
       animation: animation,
       secondaryAnimation: secondaryAnimation,
       child: child,
-      enterOffset: const Offset(0.08, 0),
-      exitOffset: const Offset(-0.04, 0),
-      enterScale: 0.945,
-      exitScale: 0.96,
     );
   }
 }

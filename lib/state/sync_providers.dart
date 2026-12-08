@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/providers.dart';
+import '../services/sync/android_notification_sync_service.dart';
 import '../services/sync/notification_parser.dart';
 
 class SyncSettings {
@@ -68,7 +70,13 @@ class PendingTransactionItem {
 }
 
 class SyncSettingsNotifier extends StateNotifier<SyncSettings> {
-  SyncSettingsNotifier() : super(const SyncSettings()) {
+  SyncSettingsNotifier()
+      : super(
+          SyncSettings(
+            enabled: !AndroidNotificationSyncService.isNotificationFeatureDisabledOnPlatform,
+            autoSave: false,
+          ),
+        ) {
     _load();
   }
 
@@ -76,12 +84,17 @@ class SyncSettingsNotifier extends StateNotifier<SyncSettings> {
   static const String _legacyKey = 'mahasiswaku_sync_settings';
 
   Future<void> _load() async {
+    if (AndroidNotificationSyncService.isNotificationFeatureDisabledOnPlatform) {
+      state = const SyncSettings(enabled: false, autoSave: false);
+      return;
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_key) ?? prefs.getString(_legacyKey);
       if (raw != null && raw.isNotEmpty) {
         state = SyncSettings.fromJson(jsonDecode(raw) as Map<String, dynamic>);
       }
+      await AndroidNotificationSyncService.setListeningEnabled(state.enabled);
     } catch (_) {}
   }
 
@@ -93,11 +106,18 @@ class SyncSettingsNotifier extends StateNotifier<SyncSettings> {
   }
 
   Future<void> setEnabled(bool v) async {
+    if (AndroidNotificationSyncService.isNotificationFeatureDisabledOnPlatform) {
+      return;
+    }
     state = state.copyWith(enabled: v);
+    await AndroidNotificationSyncService.setListeningEnabled(v);
     await _save();
   }
 
   Future<void> setAutoSave(bool v) async {
+    if (AndroidNotificationSyncService.isNotificationFeatureDisabledOnPlatform) {
+      return;
+    }
     state = state.copyWith(autoSave: v);
     await _save();
   }
@@ -140,10 +160,19 @@ class PendingTransactionsNotifier extends StateNotifier<List<PendingTransactionI
     final settings = _ref.read(syncSettingsProvider);
 
     int? matchedAccountId;
+    final sourceLower = parsed.sourceApp.toLowerCase();
     for (final a in accounts) {
-      if (a.type == parsed.suggestedAccountType.code) {
+      if (a.name.toLowerCase().contains(sourceLower)) {
         matchedAccountId = a.id;
         break;
+      }
+    }
+    if (matchedAccountId == null) {
+      for (final a in accounts) {
+        if (a.type == parsed.suggestedAccountType.code) {
+          matchedAccountId = a.id;
+          break;
+        }
       }
     }
     matchedAccountId ??= accounts.isNotEmpty ? accounts.first.id : null;
@@ -227,6 +256,117 @@ class PendingTransactionsNotifier extends StateNotifier<List<PendingTransactionI
   }
 }
 
+class AndroidNotificationBridgeState {
+  const AndroidNotificationBridgeState({
+    this.isSupported = false,
+    this.permissionGranted = false,
+    this.initialized = false,
+  });
+
+  final bool isSupported;
+  final bool permissionGranted;
+  final bool initialized;
+
+  AndroidNotificationBridgeState copyWith({
+    bool? isSupported,
+    bool? permissionGranted,
+    bool? initialized,
+  }) {
+    return AndroidNotificationBridgeState(
+      isSupported: isSupported ?? this.isSupported,
+      permissionGranted: permissionGranted ?? this.permissionGranted,
+      initialized: initialized ?? this.initialized,
+    );
+  }
+}
+
+class AndroidNotificationBridgeNotifier
+    extends StateNotifier<AndroidNotificationBridgeState> {
+  AndroidNotificationBridgeNotifier(this._ref)
+      : super(
+          AndroidNotificationBridgeState(
+            isSupported: AndroidNotificationSyncService.isSupported,
+          ),
+        );
+
+  final Ref _ref;
+  StreamSubscription<RawSystemNotification>? _sub;
+  final Set<String> _recentSignatures = <String>{};
+
+  Future<void> initialize() async {
+    if (!AndroidNotificationSyncService.isSupported) {
+      state = state.copyWith(isSupported: false, permissionGranted: false, initialized: true);
+      return;
+    }
+    try {
+      if (!state.initialized) {
+        _sub ??= AndroidNotificationSyncService.events().listen(
+          _handleRawNotification,
+          onError: (_, __) {},
+        );
+      }
+      await refreshAndDrain();
+    } catch (_) {
+      if (mounted) {
+        state = state.copyWith(initialized: true);
+      }
+    }
+  }
+
+  Future<void> refreshAndDrain() async {
+    if (!AndroidNotificationSyncService.isSupported) return;
+    final granted = await AndroidNotificationSyncService.isPermissionGranted();
+    if (!mounted) return;
+    state = state.copyWith(
+      isSupported: true,
+      permissionGranted: granted,
+      initialized: true,
+    );
+    if (!granted) return;
+
+    final userId = _ref.read(currentUserIdProvider);
+    if (userId == null) return;
+
+    final pending = await AndroidNotificationSyncService.drainPending();
+    for (final raw in pending) {
+      _handleRawNotification(raw);
+    }
+  }
+
+  Future<void> openSettings() => AndroidNotificationSyncService.openSettings();
+
+  void _handleRawNotification(RawSystemNotification raw) {
+    final settings = _ref.read(syncSettingsProvider);
+    if (!settings.enabled) return;
+    final userId = _ref.read(currentUserIdProvider);
+    if (userId == null) return;
+
+    final sig = raw.dedupeSignature;
+    if (_recentSignatures.contains(sig)) return;
+    _recentSignatures.add(sig);
+    if (_recentSignatures.length > 100) {
+      _recentSignatures.remove(_recentSignatures.first);
+    }
+
+    final parsed = NotificationParser.parseSystemNotification(
+      packageName: raw.packageName,
+      appName: raw.appName,
+      title: raw.title,
+      body: raw.body,
+      timestamp: raw.timestamp,
+    );
+    if (parsed == null) return;
+
+    _ref.read(pendingTransactionsProvider.notifier).addFromParsed(parsed);
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+}
+
 final syncSettingsProvider = StateNotifierProvider<SyncSettingsNotifier, SyncSettings>(
   (ref) => SyncSettingsNotifier(),
 );
@@ -234,4 +374,9 @@ final syncSettingsProvider = StateNotifierProvider<SyncSettingsNotifier, SyncSet
 final pendingTransactionsProvider =
     StateNotifierProvider<PendingTransactionsNotifier, List<PendingTransactionItem>>(
   (ref) => PendingTransactionsNotifier(ref),
+);
+
+final androidNotificationBridgeProvider = StateNotifierProvider<
+    AndroidNotificationBridgeNotifier, AndroidNotificationBridgeState>(
+  (ref) => AndroidNotificationBridgeNotifier(ref),
 );

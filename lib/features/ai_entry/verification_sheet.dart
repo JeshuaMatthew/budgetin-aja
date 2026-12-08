@@ -18,6 +18,7 @@ class VerificationDraft {
     required this.initialAmount,
     required this.initialDescription,
     required this.initialDate,
+    this.initialItems = const [],
     this.suggestedCategoryKeyword,
     this.suggestedAccountKeyword,
     this.helperNote,
@@ -28,6 +29,7 @@ class VerificationDraft {
   final int initialAmount;
   final String initialDescription;
   final DateTime initialDate;
+  final List<TransactionItem> initialItems;
   final String? suggestedCategoryKeyword;
   final String? suggestedAccountKeyword;
   final String? helperNote;
@@ -58,6 +60,7 @@ class _VerificationSheetState extends ConsumerState<VerificationSheet> {
   late String _type;
   late TextEditingController _amountCtrl;
   late TextEditingController _descCtrl;
+  late List<TransactionItemRowControllers> _itemRows;
   late DateTime _date;
   int? _accountId;
   int? _categoryId;
@@ -70,6 +73,9 @@ class _VerificationSheetState extends ConsumerState<VerificationSheet> {
     _type = widget.draft.initialType;
     _amountCtrl = TextEditingController(text: '${widget.draft.initialAmount}');
     _descCtrl = TextEditingController(text: widget.draft.initialDescription);
+    _itemRows = widget.draft.initialItems
+        .map((e) => TransactionItemRowControllers(name: e.name, price: e.price))
+        .toList();
     _date = widget.draft.initialDate;
   }
 
@@ -77,6 +83,9 @@ class _VerificationSheetState extends ConsumerState<VerificationSheet> {
   void dispose() {
     _amountCtrl.dispose();
     _descCtrl.dispose();
+    for (final r in _itemRows) {
+      r.dispose();
+    }
     super.dispose();
   }
 
@@ -105,6 +114,7 @@ class _VerificationSheetState extends ConsumerState<VerificationSheet> {
       return;
     }
     final amount = Validators.parseAmountInt(_amountCtrl.text) ?? 0;
+    final items = _itemRows.map((r) => r.toItem()).toList();
     ref.read(financeRepoProvider).addTransaction(
           userId: userId,
           accountId: effectiveAccId,
@@ -113,6 +123,7 @@ class _VerificationSheetState extends ConsumerState<VerificationSheet> {
           amount: amount,
           date: _date,
           description: _descCtrl.text,
+          items: items,
         );
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Catatan sudah dicek dan tersimpan.')),
@@ -268,6 +279,19 @@ class _VerificationSheetState extends ConsumerState<VerificationSheet> {
                   labelText: 'Nama tempat atau keterangan',
                   prefixIcon: Icon(Icons.notes_rounded, size: 18),
                 ),
+              ),
+              const SizedBox(height: 14),
+              TransactionItemsEditor(
+                rows: _itemRows,
+                onAddRow: () => setState(() => _itemRows.add(TransactionItemRowControllers())),
+                onRemoveRow: (i) => setState(() {
+                  _itemRows[i].dispose();
+                  _itemRows.removeAt(i);
+                }),
+                onChanged: () => setState(() {}),
+                onApplyTotal: (total) => setState(() {
+                  _amountCtrl.text = '$total';
+                }),
               ),
               const SizedBox(height: 16),
               const Text(

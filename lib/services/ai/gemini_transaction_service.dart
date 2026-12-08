@@ -484,6 +484,7 @@ Aturan:
 5. "accountKeyword": metode pembayaran yang terlihat di struk (misal "QRIS", "DANA", "BCA", "Tunai"; kosong "" jika tidak terlihat).
 6. "dateIso": tanggal transaksi dari struk format YYYY-MM-DD (jika tidak terbaca, isi "$todayIso").
 7. "extractedText": ringkasan teks utama yang terbaca dari struk (nama toko, item utama, total, metode bayar).
+8. "items": daftar rincian barang/jasa yang terlihat di struk, masing-masing berisi "name" (nama barang) dan "price" (harga total item tersebut dalam Rupiah, bilangan bulat). Jika tidak ada rincian item, isi array kosong [].
 ''';
       parts.add({'text': prompt});
 
@@ -510,6 +511,17 @@ Aturan:
               'accountKeyword': {'type': 'STRING'},
               'dateIso': {'type': 'STRING'},
               'extractedText': {'type': 'STRING'},
+              'items': {
+                'type': 'ARRAY',
+                'items': {
+                  'type': 'OBJECT',
+                  'properties': {
+                    'name': {'type': 'STRING'},
+                    'price': {'type': 'INTEGER'},
+                  },
+                  'required': ['name', 'price'],
+                },
+              },
             },
             'required': [
               'type',
@@ -519,6 +531,7 @@ Aturan:
               'accountKeyword',
               'dateIso',
               'extractedText',
+              'items',
             ],
           },
         },
@@ -566,6 +579,17 @@ Aturan:
       final dateIso = (parsed['dateIso'] as String? ?? '').trim();
       final parsedDate = DateTime.tryParse(dateIso) ?? now;
       final extractedText = (parsed['extractedText'] as String? ?? '').trim();
+      final rawItems = parsed['items'] as List? ?? const [];
+      final items = rawItems
+          .whereType<Map<String, dynamic>>()
+          .map(
+            (m) => TransactionItem(
+              name: (m['name'] as String? ?? '').trim(),
+              price: (m['price'] as num?)?.round() ?? 0,
+            ),
+          )
+          .where((item) => item.name.isNotEmpty && item.price > 0)
+          .toList();
 
       return AiReceiptFormatResult(
         usedCloudAi: true,
@@ -579,6 +603,7 @@ Aturan:
           needsCleanup: false,
           confidenceNote: 'Nominal & kategori berhasil dibaca oleh Gemini AI.',
           rawText: extractedText.isNotEmpty ? extractedText : (ocrText ?? ''),
+          items: items,
           suggestedCategoryKeyword: catKeyword.isEmpty ? null : catKeyword,
           suggestedAccountKeyword: accKeyword.isEmpty ? null : accKeyword,
         ),

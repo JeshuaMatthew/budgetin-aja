@@ -10,7 +10,6 @@ import 'core/widgets/expressive_shapes.dart';
 import 'data/app_database.dart';
 import 'data/providers.dart';
 import 'features/accounts/accounts_screen.dart';
-import 'features/admin/admin_screen.dart';
 import 'features/analytics/analytics_screen.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/budget/budget_screen.dart';
@@ -20,6 +19,8 @@ import 'features/profile/profile_screen.dart';
 import 'features/subscription/subscription_screen.dart';
 import 'features/sync/sync_hub_screen.dart';
 import 'features/transactions/transactions_screen.dart';
+import 'notifications/notification_service.dart';
+import 'state/sync_providers.dart';
 
 class _RouterNotifier extends ChangeNotifier {
   void ping() => notifyListeners();
@@ -32,7 +33,8 @@ class BudgetinAjaApp extends ConsumerStatefulWidget {
   ConsumerState<BudgetinAjaApp> createState() => _BudgetinAjaAppState();
 }
 
-class _BudgetinAjaAppState extends ConsumerState<BudgetinAjaApp> {
+class _BudgetinAjaAppState extends ConsumerState<BudgetinAjaApp>
+    with WidgetsBindingObserver {
   bool _ready = false;
   late final _RouterNotifier _routerNotifier;
   late final GoRouter _router;
@@ -40,6 +42,7 @@ class _BudgetinAjaAppState extends ConsumerState<BudgetinAjaApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _routerNotifier = _RouterNotifier();
     _router = GoRouter(
       initialLocation: '/home',
@@ -139,13 +142,6 @@ class _BudgetinAjaAppState extends ConsumerState<BudgetinAjaApp> {
             child: const _WidePageWrapper(child: SubscriptionScreen()),
           ),
         ),
-        GoRoute(
-          path: '/admin',
-          pageBuilder: (context, state) => expressiveRoutePage(
-            key: state.pageKey,
-            child: const _WidePageWrapper(child: AdminScreen()),
-          ),
-        ),
       ],
     );
     _bootstrap();
@@ -161,11 +157,30 @@ class _BudgetinAjaAppState extends ConsumerState<BudgetinAjaApp> {
 
     if (!mounted) return;
     ref.read(currentUserIdProvider.notifier).state = userId;
+    if (userId != null) {
+      final activeUser = ref.read(currentUserProvider);
+      if (activeUser != null) {
+        NotificationService.syncScheduledReminders(
+          dailyEnabled: activeUser.dailyReminder,
+          dailyHour: activeUser.reminderHour,
+          dailyMinute: activeUser.reminderMinute,
+        );
+      }
+    }
     setState(() => _ready = true);
+    ref.read(androidNotificationBridgeProvider.notifier).initialize();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _ready) {
+      ref.read(androidNotificationBridgeProvider.notifier).refreshAndDrain();
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _router.dispose();
     _routerNotifier.dispose();
     super.dispose();
@@ -173,7 +188,12 @@ class _BudgetinAjaAppState extends ConsumerState<BudgetinAjaApp> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<int?>(currentUserIdProvider, (_, __) => _routerNotifier.ping());
+    ref.listen<int?>(currentUserIdProvider, (_, next) {
+      _routerNotifier.ping();
+      if (next != null) {
+        ref.read(androidNotificationBridgeProvider.notifier).refreshAndDrain();
+      }
+    });
     ref.listen<AppUser?>(currentUserProvider, (_, __) => _routerNotifier.ping());
 
     if (!_ready) {
@@ -315,12 +335,9 @@ class _WidePageWrapper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: Colors.transparent,
-      alignment: Alignment.topCenter,
-      child: SafeArea(
-        bottom: false,
-        minimum: const EdgeInsets.only(top: 12),
+    return ExpressiveGrainyBackground(
+      child: Align(
+        alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 960),
           child: child,

@@ -104,8 +104,28 @@ class EnvConfig {
       'GEMINI_MODEL',
       fallback: const String.fromEnvironment('GEMINI_MODEL'),
     );
-    return m.isNotEmpty ? m : 'gemini-2.5-flash';
+    return m.isNotEmpty ? m : 'gemini-3.5-flash-lite';
   }
+
+  static String get vercelBlobUploadUrl => get(
+        'VERCEL_BLOB_UPLOAD_URL',
+        fallback: const String.fromEnvironment('VERCEL_BLOB_UPLOAD_URL'),
+      );
+
+  static String get vercelBlobToken {
+    final v = get(
+      'VERCEL_BLOB_READ_WRITE_TOKEN',
+      fallback: const String.fromEnvironment('VERCEL_BLOB_READ_WRITE_TOKEN'),
+    );
+    if (v.trim().isNotEmpty) return v;
+    return get(
+      'BLOB_READ_WRITE_TOKEN',
+      fallback: const String.fromEnvironment('BLOB_READ_WRITE_TOKEN'),
+    );
+  }
+
+  static bool get hasVercelBlob =>
+      vercelBlobUploadUrl.trim().isNotEmpty || vercelBlobToken.trim().isNotEmpty;
 
   static bool get hasGeminiApiKey => geminiApiKey.trim().isNotEmpty;
 

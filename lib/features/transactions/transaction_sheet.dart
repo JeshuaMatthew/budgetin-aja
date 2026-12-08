@@ -48,6 +48,7 @@ class _TransactionSheetState extends ConsumerState<TransactionSheet> {
   late String _type;
   late TextEditingController _amountCtrl;
   late TextEditingController _noteCtrl;
+  late List<TransactionItemRowControllers> _itemRows;
   int? _categoryId;
   int? _accountId;
   late DateTime _date;
@@ -61,6 +62,9 @@ class _TransactionSheetState extends ConsumerState<TransactionSheet> {
       _type = edit.type == TxType.income ? TxType.income : TxType.expense;
       _amountCtrl = TextEditingController(text: '${edit.amount}');
       _noteCtrl = TextEditingController(text: edit.description ?? '');
+      _itemRows = edit.items
+          .map((e) => TransactionItemRowControllers(name: e.name, price: e.price))
+          .toList();
       _categoryId = edit.categoryId;
       _accountId = edit.accountId;
       _date = edit.transactionDate;
@@ -68,6 +72,7 @@ class _TransactionSheetState extends ConsumerState<TransactionSheet> {
       _type = widget.initialType;
       _amountCtrl = TextEditingController();
       _noteCtrl = TextEditingController();
+      _itemRows = [];
       _date = DateTime.now();
     }
   }
@@ -76,6 +81,9 @@ class _TransactionSheetState extends ConsumerState<TransactionSheet> {
   void dispose() {
     _amountCtrl.dispose();
     _noteCtrl.dispose();
+    for (final r in _itemRows) {
+      r.dispose();
+    }
     super.dispose();
   }
 
@@ -104,6 +112,7 @@ class _TransactionSheetState extends ConsumerState<TransactionSheet> {
       return;
     }
     final amount = Validators.parseAmountInt(_amountCtrl.text) ?? 0;
+    final items = _itemRows.map((r) => r.toItem()).toList();
     final repo = ref.read(financeRepoProvider);
 
     if (widget.editTransaction != null) {
@@ -115,6 +124,7 @@ class _TransactionSheetState extends ConsumerState<TransactionSheet> {
         amount: amount,
         date: _date,
         description: _noteCtrl.text,
+        items: items,
       );
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Catatan diperbarui.')),
@@ -128,6 +138,7 @@ class _TransactionSheetState extends ConsumerState<TransactionSheet> {
         amount: amount,
         date: _date,
         description: _noteCtrl.text,
+        items: items,
       );
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Catatan tersimpan.')),
@@ -251,6 +262,19 @@ class _TransactionSheetState extends ConsumerState<TransactionSheet> {
                   hintText: 'Misal: makan siang, kopi, ongkos ojol...',
                   prefixIcon: Icon(Icons.notes_rounded, size: 18),
                 ),
+              ),
+              const SizedBox(height: 14),
+              TransactionItemsEditor(
+                rows: _itemRows,
+                onAddRow: () => setState(() => _itemRows.add(TransactionItemRowControllers())),
+                onRemoveRow: (i) => setState(() {
+                  _itemRows[i].dispose();
+                  _itemRows.removeAt(i);
+                }),
+                onChanged: () => setState(() {}),
+                onApplyTotal: (total) => setState(() {
+                  _amountCtrl.text = '$total';
+                }),
               ),
               const SizedBox(height: 16),
               const Text(

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../theme/expressive_motion.dart';
+import 'expressive_shapes.dart';
 
 class ProofImagePreview extends StatelessWidget {
   const ProofImagePreview({
@@ -17,6 +18,38 @@ class ProofImagePreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (proofDataUrl.startsWith('https://') || proofDataUrl.startsWith('http://')) {
+      return Container(
+        constraints: BoxConstraints(maxHeight: height),
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: AppColors.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Image.network(
+          proofDataUrl,
+          fit: BoxFit.contain,
+          loadingBuilder: (context, child, progress) {
+            if (progress == null) return child;
+            return const SizedBox(
+              height: 120,
+              child: Center(child: ExpressiveLoadingIndicator(size: 32)),
+            );
+          },
+          errorBuilder: (_, __, ___) => const SizedBox(
+            height: 100,
+            child: Center(
+              child: Text(
+                'Gagal memuat gambar bukti transfer.',
+                style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     if (proofDataUrl.startsWith('data:image/') && proofDataUrl.contains(',')) {
       try {
         final base64Part = proofDataUrl.split(',').last;

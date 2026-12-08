@@ -79,16 +79,16 @@ class SubscriptionPlanInfo {
     SubscriptionPlanInfo(
       id: 'MONTHLY',
       label: 'Paket Bulanan',
-      price: 19000,
+      price: 10000,
       durationDays: 30,
-      subtitle: 'Rp19.000 / 30 hari',
+      subtitle: 'Rp10.000 / 30 hari',
     ),
     SubscriptionPlanInfo(
       id: 'SEMESTER',
       label: 'Paket Semesteran',
-      price: 89000,
+      price: 60000,
       durationDays: 180,
-      subtitle: 'Rp89.000 / 6 bulan (Hemat 22%)',
+      subtitle: 'Rp60.000 / 6 bulan',
     ),
   ];
 
@@ -336,6 +336,26 @@ class CategoryModel {
       );
 }
 
+class TransactionItem {
+  const TransactionItem({
+    required this.name,
+    required this.price,
+  });
+
+  final String name;
+  final int price;
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'price': price,
+      };
+
+  factory TransactionItem.fromJson(Map<String, dynamic> m) => TransactionItem(
+        name: m['name'] as String? ?? '',
+        price: (m['price'] as num?)?.toInt() ?? 0,
+      );
+}
+
 class TransactionModel {
   const TransactionModel({
     required this.id,
@@ -346,6 +366,7 @@ class TransactionModel {
     required this.amount,
     required this.transactionDate,
     this.description,
+    this.items = const [],
     required this.createdAt,
   });
 
@@ -357,6 +378,7 @@ class TransactionModel {
   final int amount;
   final DateTime transactionDate;
   final String? description;
+  final List<TransactionItem> items;
   final DateTime createdAt;
 
   TransactionModel copyWith({
@@ -367,6 +389,7 @@ class TransactionModel {
     DateTime? transactionDate,
     String? description,
     bool clearDescription = false,
+    List<TransactionItem>? items,
   }) =>
       TransactionModel(
         id: id,
@@ -377,6 +400,7 @@ class TransactionModel {
         amount: amount ?? this.amount,
         transactionDate: transactionDate ?? this.transactionDate,
         description: clearDescription ? null : (description ?? this.description),
+        items: items ?? this.items,
         createdAt: createdAt,
       );
 
@@ -389,6 +413,7 @@ class TransactionModel {
         'amount': amount,
         'transactionDate': transactionDate.toIso8601String(),
         'description': description,
+        if (items.isNotEmpty) 'items': items.map((e) => e.toJson()).toList(),
         'createdAt': createdAt.toIso8601String(),
       };
 
@@ -401,6 +426,10 @@ class TransactionModel {
         amount: (m['amount'] as num).toInt(),
         transactionDate: DateTime.tryParse(m['transactionDate'] as String? ?? '') ?? DateTime.now(),
         description: m['description'] as String?,
+        items: (m['items'] as List? ?? const [])
+            .map((e) => TransactionItem.fromJson(e as Map<String, dynamic>))
+            .where((e) => e.name.trim().isNotEmpty || e.price > 0)
+            .toList(),
         createdAt: DateTime.tryParse(m['createdAt'] as String? ?? '') ?? DateTime.now(),
       );
 }

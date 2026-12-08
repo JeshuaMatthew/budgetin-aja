@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'web_file_helper_stub.dart'
-    if (dart.library.js_interop) 'web_file_helper_web.dart' as impl;
+    if (dart.library.js_interop) 'web_file_helper_web.dart'
+    if (dart.library.io) 'web_file_helper_io.dart' as impl;
 
 class PickedImageFile {
   const PickedImageFile({required this.fileName, required this.dataUrl});
@@ -33,15 +34,23 @@ class WebFileHelper {
   static bool get supportsBrowserNotifications => impl.supportsBrowserNotifications;
   static String get browserNotificationPermission => impl.browserNotificationPermission;
 
-  static Future<PickedImageFile?> pickImageAsDataUrl({bool useCamera = false}) =>
-      impl.pickImageAsDataUrl(useCamera: useCamera);
+  static Future<PickedImageFile?> pickImageAsDataUrl({
+    bool useCamera = false,
+    double maxWidth = 1600,
+    int imageQuality = 85,
+  }) =>
+      impl.pickImageAsDataUrl(
+        useCamera: useCamera,
+        maxWidth: maxWidth,
+        imageQuality: imageQuality,
+      );
 
   static Future<String?> pickTextFile({
     String accept = '.csv,.txt,text/csv,text/plain',
   }) =>
       impl.pickTextFile(accept: accept);
 
-  static bool downloadTextFile({
+  static Future<bool> downloadTextFile({
     required String fileName,
     required String content,
     String mimeType = 'text/csv;charset=utf-8',
@@ -52,7 +61,7 @@ class WebFileHelper {
         mimeType: mimeType,
       );
 
-  static bool downloadBytesFile({
+  static Future<bool> downloadBytesFile({
     required String fileName,
     required Uint8List bytes,
     String mimeType = 'application/pdf',

@@ -53,7 +53,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
         accountNames: accMap,
         exportedAt: now,
       );
-      final ok = WebFileHelper.downloadBytesFile(
+      final ok = await WebFileHelper.downloadBytesFile(
         fileName: fileName,
         bytes: bytes,
         mimeType: 'application/pdf',
@@ -63,8 +63,8 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
         SnackBar(
           content: Text(
             ok
-                ? 'Laporan PDF $fileName berhasil diunduh.'
-                : 'Unduhan PDF hanya didukung di browser web.',
+                ? 'Laporan PDF $fileName berhasil disimpan.'
+                : 'Penyimpanan laporan PDF dibatalkan.',
           ),
         ),
       );
@@ -87,7 +87,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
     final mime =
         kind == 'csv' ? 'text/csv;charset=utf-8' : 'application/json;charset=utf-8';
 
-    final ok = WebFileHelper.downloadTextFile(
+    final ok = await WebFileHelper.downloadTextFile(
       fileName: fileName,
       content: content,
       mimeType: mime,
@@ -96,13 +96,13 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
 
     if (ok) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('File $fileName berhasil diunduh.')),
+        SnackBar(content: Text('File $fileName berhasil disimpan.')),
       );
     } else {
       await Clipboard.setData(ClipboardData(text: content));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Isi laporan disalin ke clipboard.')),
+        const SnackBar(content: Text('Penyimpanan dibatalkan. Isi laporan disalin ke clipboard.')),
       );
     }
   }

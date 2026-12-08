@@ -7,25 +7,30 @@ bool get supportsAudioRecorder => false;
 bool get supportsBrowserNotifications => false;
 String get browserNotificationPermission => 'unsupported';
 
-Future<PickedImageFile?> pickImageAsDataUrl({bool useCamera = false}) async => null;
+Future<PickedImageFile?> pickImageAsDataUrl({
+  bool useCamera = false,
+  double maxWidth = 1600,
+  int imageQuality = 85,
+}) async =>
+    null;
 
 Future<String?> pickTextFile({
   String accept = '.csv,.txt,text/csv,text/plain',
 }) async =>
     null;
 
-bool downloadTextFile({
+Future<bool> downloadTextFile({
   required String fileName,
   required String content,
   String mimeType = 'text/csv;charset=utf-8',
-}) =>
+}) async =>
     false;
 
-bool downloadBytesFile({
+Future<bool> downloadBytesFile({
   required String fileName,
   required Uint8List bytes,
   String mimeType = 'application/pdf',
-}) =>
+}) async =>
     false;
 
 Future<String?> listenIndonesianSpeech() async => null;

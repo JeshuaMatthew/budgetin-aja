@@ -10,11 +10,13 @@ import '../../core/utils/validators.dart';
 import '../../core/utils/web_file_helper.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/expressive_shapes.dart';
+import '../../core/widgets/transaction_tiles.dart';
 import '../../data/app_database.dart';
 import '../../data/providers.dart';
 import '../../data/subscription_repository.dart';
 import '../../domain/forecast.dart';
 import '../../notifications/notification_service.dart';
+import '../../services/sync/android_notification_sync_service.dart';
 import '../../state/dashboard_providers.dart';
 import '../../state/notification_providers.dart';
 
@@ -90,23 +92,160 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   void _showCategoriesSheet(AppUser user) {
     final nameCtrl = TextEditingController();
     var newType = CategoryType.expense;
+    var selectedColorIndex = 0;
+    var selectedIcon = 'shopping_bag';
+    String? inlineFeedback;
+    bool feedbackIsError = false;
+
+    const iconOptions = [
+      'restaurant',
+      'local_cafe',
+      'shopping_bag',
+      'directions_bus',
+      'menu_book',
+      'home',
+      'wifi',
+      'movie',
+      'payments',
+      'laptop',
+      'savings',
+      'redeem',
+    ];
 
     showExpressiveModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
       ),
       builder: (ctx) => Consumer(
         builder: (ctx, sheetRef, _) {
           final cats = sheetRef.watch(categoriesProvider);
+          final expenseCats =
+              cats.where((c) => c.type == CategoryType.expense).toList();
+          final incomeCats =
+              cats.where((c) => c.type == CategoryType.income).toList();
+          final repo = sheetRef.read(financeRepoProvider);
+
           return StatefulBuilder(
             builder: (ctx, setSheetState) {
+              void handleAdd() {
+                final clean = nameCtrl.text.trim();
+                if (clean.isEmpty) {
+                  setSheetState(() {
+                    inlineFeedback = 'Tulis nama kategori dulu ya.';
+                    feedbackIsError = true;
+                  });
+                  return;
+                }
+                final duplicate = cats.any(
+                  (c) =>
+                      c.type == newType &&
+                      c.name.toLowerCase() == clean.toLowerCase(),
+                );
+                if (duplicate) {
+                  setSheetState(() {
+                    inlineFeedback = 'Kategori "$clean" sudah ada di daftar ini.';
+                    feedbackIsError = true;
+                  });
+                  return;
+                }
+
+                repo.addCategory(
+                  user.id,
+                  name: clean,
+                  type: newType,
+                  icon: selectedIcon,
+                  colorIndex: selectedColorIndex,
+                );
+                nameCtrl.clear();
+                setSheetState(() {
+                  inlineFeedback = 'Kategori "$clean" ditambahkan.';
+                  feedbackIsError = false;
+                });
+              }
+
+              Widget buildCategoryList(List<CategoryModel> list) {
+                if (list.isEmpty) {
+                  return Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: const Text(
+                      'Belum ada kategori di kelompok ini.',
+                      style: TextStyle(fontSize: 13, color: AppColors.textTertiary),
+                    ),
+                  );
+                }
+
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: list.map((c) {
+                    final inUse = repo.categoryHasUsage(user.id, c.id);
+                    final accent = AppColors.colorAt(c.colorIndex);
+                    return Container(
+                      padding: EdgeInsets.fromLTRB(6, 5, inUse ? 12 : 6, 5),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: accent.withAlpha(55),
+                          width: 1,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CategoryAvatar(
+                            icon: c.icon,
+                            colorIndex: c.colorIndex,
+                            size: 28,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            c.name,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          if (!inUse) ...[
+                            const SizedBox(width: 4),
+                            InkWell(
+                              borderRadius: BorderRadius.circular(999),
+                              onTap: () {
+                                repo.deleteCategory(user.id, c.id);
+                                setSheetState(() {
+                                  inlineFeedback = 'Kategori "${c.name}" dihapus.';
+                                  feedbackIsError = false;
+                                });
+                              },
+                              child: const Padding(
+                                padding: EdgeInsets.all(4),
+                                child: Icon(
+                                  Icons.close_rounded,
+                                  size: 15,
+                                  color: AppColors.textTertiary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                );
+              }
+
               return SafeArea(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
-                    maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+                    maxHeight: MediaQuery.of(ctx).size.height * 0.88,
                   ),
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(
@@ -124,120 +263,269 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           const SizedBox(height: 12),
                           Row(
                             children: [
-                              const Expanded(
-                                child: Text(
-                                  'Daftar Kategori',
-                                  style: TextStyle(
-                                    fontSize: 19,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.textPrimary,
-                                    letterSpacing: -0.3,
-                                  ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Kelola Kategori',
+                                      style: TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.textPrimary,
+                                        letterSpacing: -0.4,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${cats.length} kategori pengeluaran & pemasukan',
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                               IconButton(
                                 onPressed: () => Navigator.of(ctx).pop(),
-                                icon: const Icon(Icons.close_rounded, color: AppColors.textTertiary),
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  color: AppColors.textTertiary,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceContainerLow,
+                              borderRadius: BorderRadius.circular(22),
+                              border: Border.all(color: AppColors.border, width: 1),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const Text(
+                                  'Tambah kategori baru',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                SegmentedChoice<String>(
+                                  value: newType,
+                                  options: const [
+                                    (CategoryType.expense, 'Pengeluaran'),
+                                    (CategoryType.income, 'Pemasukan'),
+                                  ],
+                                  onChanged: (v) {
+                                    setSheetState(() {
+                                      newType = v;
+                                      inlineFeedback = null;
+                                    });
+                                  },
+                                ),
+                                const SizedBox(height: 12),
+                                TextField(
+                                  controller: nameCtrl,
+                                  textInputAction: TextInputAction.done,
+                                  onSubmitted: (_) => handleAdd(),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Nama kategori',
+                                    hintText: 'Misal: Skincare, Parkir, Bonus',
+                                    fillColor: AppColors.surface,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: [
+                                    const Text(
+                                      'Warna',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: SingleChildScrollView(
+                                        scrollDirection: Axis.horizontal,
+                                        child: Row(
+                                          children: List.generate(
+                                            AppColors.palette.length,
+                                            (idx) {
+                                              final color = AppColors.palette[idx];
+                                              final active = selectedColorIndex == idx;
+                                              return GestureDetector(
+                                                onTap: () => setSheetState(
+                                                  () => selectedColorIndex = idx,
+                                                ),
+                                                child: Container(
+                                                  width: 26,
+                                                  height: 26,
+                                                  margin: const EdgeInsets.only(right: 8),
+                                                  decoration: BoxDecoration(
+                                                    color: color,
+                                                    shape: BoxShape.circle,
+                                                    border: active
+                                                        ? Border.all(
+                                                            color: AppColors.textPrimary,
+                                                            width: 2.5,
+                                                          )
+                                                        : null,
+                                                  ),
+                                                  child: active
+                                                      ? const Icon(
+                                                          Icons.check_rounded,
+                                                          size: 14,
+                                                          color: Colors.white,
+                                                        )
+                                                      : null,
+                                                ),
+                                              );
+                                            },
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    const Text(
+                                      'Ikon',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 18),
+                                    Expanded(
+                                      child: SingleChildScrollView(
+                                        scrollDirection: Axis.horizontal,
+                                        child: Row(
+                                          children: iconOptions.map((iconName) {
+                                            final active = selectedIcon == iconName;
+                                            final color =
+                                                AppColors.colorAt(selectedColorIndex);
+                                            return GestureDetector(
+                                              onTap: () => setSheetState(
+                                                () => selectedIcon = iconName,
+                                              ),
+                                              child: Container(
+                                                width: 34,
+                                                height: 34,
+                                                margin: const EdgeInsets.only(right: 6),
+                                                decoration: BoxDecoration(
+                                                  color: active
+                                                      ? color.withAlpha(38)
+                                                      : AppColors.surface,
+                                                  borderRadius: BorderRadius.circular(11),
+                                                  border: Border.all(
+                                                    color: active
+                                                        ? color
+                                                        : AppColors.border,
+                                                    width: active ? 1.6 : 1,
+                                                  ),
+                                                ),
+                                                child: Icon(
+                                                  iconForCategory(iconName),
+                                                  size: 17,
+                                                  color: active
+                                                      ? color
+                                                      : AppColors.textSecondary,
+                                                ),
+                                              ),
+                                            );
+                                          }).toList(),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (inlineFeedback != null) ...[
+                                  const SizedBox(height: 10),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: feedbackIsError
+                                          ? AppColors.expenseSoft
+                                          : AppColors.incomeSoft,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      inlineFeedback!,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: feedbackIsError
+                                            ? AppColors.expense
+                                            : AppColors.income,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 12),
+                                FilledButton.icon(
+                                  onPressed: handleAdd,
+                                  icon: const Icon(Icons.add_rounded, size: 18),
+                                  label: const Text('Tambah Kategori'),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          Row(
+                            children: [
+                              const Text(
+                                'Pengeluaran',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              StatusBadge(
+                                label: '${expenseCats.length}',
+                                color: AppColors.expense,
+                                softColor: AppColors.expenseSoft,
                               ),
                             ],
                           ),
                           const SizedBox(height: 10),
+                          buildCategoryList(expenseCats),
+                          const SizedBox(height: 18),
                           Row(
                             children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: nameCtrl,
-                                  decoration: const InputDecoration(
-                                    hintText: 'Nama kategori baru...',
-                                    contentPadding: EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 10,
-                                    ),
-                                  ),
+                              const Text(
+                                'Pemasukan',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.textPrimary,
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              DropdownButton<String>(
-                                value: newType,
-                                items: const [
-                                  DropdownMenuItem(
-                                    value: CategoryType.expense,
-                                    child: Text('Keluar'),
-                                  ),
-                                  DropdownMenuItem(
-                                    value: CategoryType.income,
-                                    child: Text('Masuk'),
-                                  ),
-                                ],
-                                onChanged: (v) {
-                                  if (v != null) setSheetState(() => newType = v);
-                                },
-                              ),
-                              const SizedBox(width: 6),
-                              FilledButton(
-                                onPressed: () {
-                                  final clean = nameCtrl.text.trim();
-                                  if (clean.isEmpty) return;
-                                  sheetRef.read(financeRepoProvider).addCategory(
-                                        user.id,
-                                        name: clean,
-                                        type: newType,
-                                      );
-                                  nameCtrl.clear();
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('Kategori baru ditambahkan.')),
-                                  );
-                                },
-                                child: const Text('Tambah'),
+                              StatusBadge(
+                                label: '${incomeCats.length}',
+                                color: AppColors.income,
+                                softColor: AppColors.incomeSoft,
                               ),
                             ],
                           ),
-                          const SizedBox(height: 16),
-                          const Text(
-                            'Pengeluaran',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: cats
-                                .where((c) => c.type == CategoryType.expense)
-                                .map(
-                                  (c) => Chip(
-                                    label: Text(c.name),
-                                    backgroundColor: Colors.transparent,
-                                  ),
-                                )
-                                .toList(),
-                          ),
-                          const SizedBox(height: 14),
-                          const Text(
-                            'Pemasukan',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: cats
-                                .where((c) => c.type == CategoryType.income)
-                                .map(
-                                  (c) => Chip(
-                                    label: Text(c.name),
-                                    backgroundColor: AppColors.incomeSoft,
-                                  ),
-                                )
-                                .toList(),
-                          ),
+                          const SizedBox(height: 10),
+                          buildCategoryList(incomeCats),
                         ],
                       ),
                     ),
@@ -248,12 +536,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           );
         },
       ),
-    );
+    ).whenComplete(nameCtrl.dispose);
   }
 
-  void _showNotificationsSheet(AppUser user) {
+  Future<void> _showNotificationsSheet(AppUser user) async {
+    var incomeEnabled = await NotificationService.isIncomeReminderEnabled();
+    var (incomeHour, incomeMinute) = await NotificationService.getIncomeReminderTime();
+    if (!mounted) return;
+
     showExpressiveModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
@@ -269,145 +562,258 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             builder: (ctx, setSheetState) => SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const SheetHandle(),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Pengaturan Notifikasi',
-                      style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textPrimary,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Pengingat catat harian',
-                        style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: Text(
-                        latestUser.dailyReminder
-                            ? 'Dijadwalkan setiap hari pukul ${_formatClock(activeHour, activeMinute)}'
-                            : 'Tampilkan ringkasan pengingat pencatatan harian',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                      value: latestUser.dailyReminder,
-                      onChanged: (v) {
-                        sheetRef.read(profileRepoProvider).setDailyReminder(
-                              latestUser.id,
-                              v,
-                              reminderHour: activeHour,
-                              reminderMinute: activeMinute,
-                            );
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Pengaturan pengingat disimpan.')),
-                        );
-                      },
-                    ),
-                    if (latestUser.dailyReminder)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'Jam pengingat: ${_formatClock(activeHour, activeMinute)}',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                            OutlinedButton.icon(
-                              onPressed: () async {
-                                final picked = await showTimePicker(
-                                  context: ctx,
-                                  initialTime: TimeOfDay(
-                                    hour: activeHour,
-                                    minute: activeMinute,
-                                  ),
-                                );
-                                if (picked == null) return;
-                                await NotificationService.setReminderTime(
-                                  picked.hour,
-                                  picked.minute,
-                                );
-                                sheetRef.read(profileRepoProvider).setDailyReminder(
-                                      latestUser.id,
-                                      true,
-                                      reminderHour: picked.hour,
-                                      reminderMinute: picked.minute,
-                                    );
-                                if (!ctx.mounted) return;
-                                setSheetState(() {});
-                              },
-                              icon: const Icon(Icons.schedule, size: 16),
-                              label: const Text('Ubah Jam'),
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size(0, 36),
-                                padding: const EdgeInsets.symmetric(horizontal: 12),
-                              ),
-                            ),
-                          ],
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SheetHandle(),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Jadwal & Notifikasi HP',
+                        style: TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                          letterSpacing: -0.3,
                         ),
                       ),
-                    const Divider(),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Peringatan batas budget',
-                        style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: const Text(
-                        'Beritahu saat pemakaian kategori mendekati 85%',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                      value: _budgetWarningEnabled,
-                      onChanged: (v) async {
-                        setSheetState(() => _budgetWarningEnabled = v);
-                        setState(() => _budgetWarningEnabled = v);
-                        sheetRef.read(budgetWarningEnabledProvider.notifier).state = v;
-                        await NotificationService.setBudgetWarningEnabled(v);
-                      },
-                    ),
-                    if (WebFileHelper.supportsBrowserNotifications) ...[
-                      const Divider(),
-                      ListTile(
+                      const SizedBox(height: 12),
+                      SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text(
-                          'Notifikasi Browser',
+                          'Pengingat catat harian',
                           style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
                         ),
                         subtitle: Text(
-                          perm == 'granted'
-                              ? 'Aktif untuk status langganan & admin'
-                              : perm == 'denied'
-                                  ? 'Izin notifikasi diblokir browser'
-                                  : 'Aktifkan notifikasi pembaruan akun',
+                          latestUser.dailyReminder
+                              ? 'Notif HP setiap hari pukul ${_formatClock(activeHour, activeMinute)}'
+                              : 'Ingatkan untuk mencatat pengeluaran harian',
                           style: const TextStyle(fontSize: 12),
                         ),
-                        trailing: OutlinedButton(
-                          onPressed: perm == 'granted'
-                              ? null
-                              : () async {
-                                  await WebFileHelper.requestBrowserNotificationPermission();
+                        value: latestUser.dailyReminder,
+                        onChanged: (v) async {
+                          sheetRef.read(profileRepoProvider).setDailyReminder(
+                                latestUser.id,
+                                v,
+                                reminderHour: activeHour,
+                                reminderMinute: activeMinute,
+                              );
+                          await NotificationService.syncScheduledReminders(
+                            dailyEnabled: v,
+                            dailyHour: activeHour,
+                            dailyMinute: activeMinute,
+                            incomeEnabled: incomeEnabled,
+                            incomeHour: incomeHour,
+                            incomeMinute: incomeMinute,
+                          );
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Jadwal pengingat harian disimpan.')),
+                          );
+                        },
+                      ),
+                      if (latestUser.dailyReminder)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Jam pengingat harian: ${_formatClock(activeHour, activeMinute)}',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () async {
+                                  final picked = await showTimePicker(
+                                    context: ctx,
+                                    initialTime: TimeOfDay(
+                                      hour: activeHour,
+                                      minute: activeMinute,
+                                    ),
+                                  );
+                                  if (picked == null) return;
+                                  await NotificationService.setReminderTime(
+                                    picked.hour,
+                                    picked.minute,
+                                  );
+                                  sheetRef.read(profileRepoProvider).setDailyReminder(
+                                        latestUser.id,
+                                        true,
+                                        reminderHour: picked.hour,
+                                        reminderMinute: picked.minute,
+                                      );
+                                  await NotificationService.syncScheduledReminders(
+                                    dailyEnabled: true,
+                                    dailyHour: picked.hour,
+                                    dailyMinute: picked.minute,
+                                    incomeEnabled: incomeEnabled,
+                                    incomeHour: incomeHour,
+                                    incomeMinute: incomeMinute,
+                                  );
+                                  if (!ctx.mounted) return;
                                   setSheetState(() {});
                                 },
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(0, 36),
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                                icon: const Icon(Icons.schedule, size: 16),
+                                label: const Text('Ubah Jam'),
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 36),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                ),
+                              ),
+                            ],
                           ),
-                          child: Text(perm == 'granted' ? 'Aktif' : 'Izinkan'),
                         ),
+                      const Divider(),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Pengingat catat pemasukan',
+                          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text(
+                          incomeEnabled
+                              ? 'Notif HP setiap hari pukul ${_formatClock(incomeHour, incomeMinute)}'
+                              : 'Ingatkan untuk mencatat uang masuk / gaji / kiriman',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        value: incomeEnabled,
+                        onChanged: (v) async {
+                          setSheetState(() => incomeEnabled = v);
+                          await NotificationService.setIncomeReminderEnabled(v);
+                          await NotificationService.syncScheduledReminders(
+                            dailyEnabled: latestUser.dailyReminder,
+                            dailyHour: activeHour,
+                            dailyMinute: activeMinute,
+                            incomeEnabled: v,
+                            incomeHour: incomeHour,
+                            incomeMinute: incomeMinute,
+                          );
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Jadwal pengingat pemasukan disimpan.')),
+                          );
+                        },
                       ),
+                      if (incomeEnabled)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Jam pengingat pemasukan: ${_formatClock(incomeHour, incomeMinute)}',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () async {
+                                  final picked = await showTimePicker(
+                                    context: ctx,
+                                    initialTime: TimeOfDay(
+                                      hour: incomeHour,
+                                      minute: incomeMinute,
+                                    ),
+                                  );
+                                  if (picked == null) return;
+                                  setSheetState(() {
+                                    incomeHour = picked.hour;
+                                    incomeMinute = picked.minute;
+                                  });
+                                  await NotificationService.setIncomeReminderTime(
+                                    picked.hour,
+                                    picked.minute,
+                                  );
+                                  await NotificationService.syncScheduledReminders(
+                                    dailyEnabled: latestUser.dailyReminder,
+                                    dailyHour: activeHour,
+                                    dailyMinute: activeMinute,
+                                    incomeEnabled: true,
+                                    incomeHour: picked.hour,
+                                    incomeMinute: picked.minute,
+                                  );
+                                },
+                                icon: const Icon(Icons.schedule, size: 16),
+                                label: const Text('Ubah Jam'),
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 36),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      const Divider(),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Peringatan batas budget',
+                          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: const Text(
+                          'Beritahu saat pemakaian kategori mendekati 85%',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        value: _budgetWarningEnabled,
+                        onChanged: (v) async {
+                          setSheetState(() => _budgetWarningEnabled = v);
+                          setState(() => _budgetWarningEnabled = v);
+                          sheetRef.read(budgetWarningEnabledProvider.notifier).state = v;
+                          await NotificationService.setBudgetWarningEnabled(v);
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      FilledButton.tonalIcon(
+                        onPressed: () async {
+                          await NotificationService.showPhoneNotification(
+                            id: 999,
+                            title: 'Pengingat Budgetin Aja',
+                            body: 'Notifikasi HP aktif! Pengingat akan muncul sesuai jadwalmu.',
+                          );
+                        },
+                        icon: const Icon(Icons.notifications_active_outlined, size: 18),
+                        label: const Text('Tes Kirim Notif ke HP'),
+                      ),
+                      if (WebFileHelper.supportsBrowserNotifications) ...[
+                        const Divider(),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text(
+                            'Notifikasi Browser',
+                            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Text(
+                            perm == 'granted'
+                                ? 'Aktif untuk status langganan & admin'
+                                : perm == 'denied'
+                                    ? 'Izin notifikasi diblokir browser'
+                                    : 'Aktifkan notifikasi pembaruan akun',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          trailing: OutlinedButton(
+                            onPressed: perm == 'granted'
+                                ? null
+                                : () async {
+                                    await WebFileHelper.requestBrowserNotificationPermission();
+                                    setSheetState(() {});
+                                  },
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 36),
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                            ),
+                            child: Text(perm == 'granted' ? 'Aktif' : 'Izinkan'),
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -548,7 +954,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
 
     final hasCloudAccess = SubscriptionRepository.hasPremiumAccess(currentUser);
-    final canOpenAdmin = !cloud.isSignedIn || cloud.isFirebaseAdmin;
 
     final tier = SubscriptionRepository.effectiveTier(currentUser);
     final parts = currentUser.name.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
@@ -758,7 +1163,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               (
                 icon: Icons.sync_rounded,
                 title: 'Hubungkan Bank & E-Wallet',
-                subtitle: 'Baca notifikasi bayar & impor mutasi',
+                subtitle: AndroidNotificationSyncService.isNotificationFeatureDisabledOnPlatform
+                    ? 'Impor mutasi rekening (CSV/teks)'
+                    : 'Baca notifikasi bayar & impor mutasi',
                 onTap: () => context.push('/sync'),
               ),
               (
@@ -767,13 +1174,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 subtitle: '${tier.label} · Sisa kuota $remainingQuota/$limitQuota',
                 onTap: () => context.push('/subscription'),
               ),
-              if (canOpenAdmin)
-                (
-                  icon: Icons.verified_user_outlined,
-                  title: 'Verifikasi Pembayaran',
-                  subtitle: 'Cek bukti transfer pengguna',
-                  onTap: () => context.push('/admin'),
-                ),
             ];
             return [
               for (var i = 0; i < manageItems.length; i++) ...[
@@ -824,6 +1224,23 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         content: Text('Catatan berhasil disinkronkan ke Cloud.'),
                       ),
                     );
+                  } else if (hasCloudAccess && cloud.firebaseAvailable) {
+                    try {
+                      await ref.read(firebaseSyncProvider.notifier).signInWithGoogle();
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Akun Google terhubung & Cloud Sync aktif!'),
+                        ),
+                      );
+                    } catch (e) {
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(e.toString().replaceFirst('Exception: ', '')),
+                        ),
+                      );
+                    }
                   } else {
                     context.push('/subscription');
                   }

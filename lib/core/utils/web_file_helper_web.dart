@@ -42,7 +42,11 @@ String get browserNotificationPermission {
   }
 }
 
-Future<PickedImageFile?> pickImageAsDataUrl({bool useCamera = false}) async {
+Future<PickedImageFile?> pickImageAsDataUrl({
+  bool useCamera = false,
+  double maxWidth = 1600,
+  int imageQuality = 85,
+}) async {
   final media = _mediaHelper();
   if (media != null) {
     try {
@@ -148,11 +152,11 @@ Future<String?> pickTextFile({
   return null;
 }
 
-bool downloadTextFile({
+Future<bool> downloadTextFile({
   required String fileName,
   required String content,
   String mimeType = 'text/csv;charset=utf-8',
-}) {
+}) async {
   try {
     final blob = web.Blob(
       [content.toJS].toJS,
@@ -170,11 +174,11 @@ bool downloadTextFile({
   }
 }
 
-bool downloadBytesFile({
+Future<bool> downloadBytesFile({
   required String fileName,
   required Uint8List bytes,
   String mimeType = 'application/pdf',
-}) {
+}) async {
   try {
     final jsBytes = bytes.toJS;
     final blob = web.Blob(

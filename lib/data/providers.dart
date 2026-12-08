@@ -121,83 +121,19 @@ final transactionsProvider = Provider<List<TransactionModel>>((ref) {
     });
 });
 
-final allSubmissionsProvider = Provider<List<PaymentSubmissionModel>>((ref) {
-  final cloud = ref.watch(firebaseSyncProvider);
-  if (cloud.isSignedIn) {
-    return [...cloud.remoteSubmissions]
-      ..sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
-  }
-  ref.watch(_dbRevisionProvider);
-  final db = ref.watch(appDatabaseProvider);
-  return [...db.paymentSubmissions]
-    ..sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
-});
-
 final userSubmissionsProvider = Provider<List<PaymentSubmissionModel>>((ref) {
   final cloud = ref.watch(firebaseSyncProvider);
   if (cloud.isSignedIn && cloud.firebaseUser != null) {
     final uid = cloud.firebaseUser!.uid;
-    return ref
-        .watch(allSubmissionsProvider)
+    return cloud.remoteSubmissions
         .where((s) => s.firebaseUid == uid)
-        .toList();
-  }
-  final userId = ref.watch(currentUserIdProvider);
-  if (userId == null) return const [];
-  return ref.watch(allSubmissionsProvider).where((s) => s.userId == userId).toList();
-});
-
-final verificationLogsProvider = Provider<List<VerificationAuditLogModel>>((ref) {
-  final cloud = ref.watch(firebaseSyncProvider);
-  if (cloud.isSignedIn) {
-    return [...cloud.remoteLogs]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        .toList()
+      ..sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
   }
   ref.watch(_dbRevisionProvider);
   final db = ref.watch(appDatabaseProvider);
-  return [...db.verificationLogs]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-});
-
-final kpiSummaryProvider = Provider<SubscriptionKpiSummary>((ref) {
-  final cloud = ref.watch(firebaseSyncProvider);
-  if (cloud.isSignedIn && cloud.isFirebaseAdmin) {
-    final users = cloud.remoteUsers;
-    final subs = cloud.remoteSubmissions;
-    var freeUsers = 0;
-    var trialUsers = 0;
-    var trialEverUsedCount = 0;
-    var premiumUsers = 0;
-    for (final u in users) {
-      if (u.trialUsed) trialEverUsedCount++;
-      final tier = SubscriptionRepository.effectiveTier(u);
-      if (tier == SubscriptionTier.premium) {
-        premiumUsers++;
-      } else if (tier == SubscriptionTier.trial) {
-        trialUsers++;
-      } else {
-        freeUsers++;
-      }
-    }
-    final pendingSubmissions =
-        subs.where((s) => s.status == PaymentStatus.pending.code).length;
-    final approvedSubmissions =
-        subs.where((s) => s.status == PaymentStatus.approved.code).length;
-    final rejectedSubmissions =
-        subs.where((s) => s.status == PaymentStatus.rejected.code).length;
-    final conversion =
-        trialEverUsedCount == 0 ? 0.0 : (premiumUsers / trialEverUsedCount) * 100;
-
-    return SubscriptionKpiSummary(
-      totalUsers: users.length,
-      freeUsers: freeUsers,
-      trialUsers: trialUsers,
-      trialEverUsedCount: trialEverUsedCount,
-      premiumUsers: premiumUsers,
-      pendingSubmissions: pendingSubmissions,
-      approvedSubmissions: approvedSubmissions,
-      rejectedSubmissions: rejectedSubmissions,
-      trialToPremiumConversionPercent: conversion,
-    );
-  }
-  ref.watch(_dbRevisionProvider);
-  return ref.watch(subscriptionRepoProvider).computeKpiSummary();
+  final userId = ref.watch(currentUserIdProvider);
+  if (userId == null) return const [];
+  return db.paymentSubmissions.where((s) => s.userId == userId).toList()
+    ..sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
 });

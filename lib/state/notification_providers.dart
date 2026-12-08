@@ -33,9 +33,7 @@ final appNotificationsProvider = Provider<List<AppNotificationItem>>((ref) {
   final dashboard = ref.watch(dashboardProvider);
   if (dashboard == null) return const [];
   final pendingTx = ref.watch(pendingTransactionsProvider);
-  final allSubmissions = ref.watch(allSubmissionsProvider);
   final transactions = ref.watch(transactionsProvider);
-  final cloud = ref.watch(firebaseSyncProvider);
   final budgetWarningEnabled = ref.watch(budgetWarningEnabledProvider);
 
   final list = <AppNotificationItem>[];
@@ -191,22 +189,6 @@ final appNotificationsProvider = Provider<List<AppNotificationItem>>((ref) {
         type: AppNotificationType.info,
         route: '/subscription',
         actionLabel: 'Lihat Paket',
-      ),
-    );
-  }
-
-  final canSeeAdminQueue = !cloud.isSignedIn || cloud.isFirebaseAdmin;
-  final pendingAdminCount =
-      allSubmissions.where((s) => s.status == PaymentStatus.pending.code).length;
-  if (canSeeAdminQueue && pendingAdminCount > 0) {
-    list.add(
-      AppNotificationItem(
-        id: 'admin_pending_queue_$pendingAdminCount',
-        title: '$pendingAdminCount Bukti Bayar Menunggu Dicek',
-        message: 'Ada bukti transfer baru yang menunggu dicek di halaman verifikasi admin.',
-        type: AppNotificationType.info,
-        route: '/admin',
-        actionLabel: 'Buka Verifikasi',
       ),
     );
   }

@@ -9,6 +9,7 @@ import '../../core/widgets/common.dart';
 import '../../core/widgets/expressive_shapes.dart';
 import '../../data/app_database.dart';
 import '../../data/providers.dart';
+import '../../services/sync/android_notification_sync_service.dart';
 import '../../services/sync/bank_statement_parser.dart';
 import '../../services/sync/notification_parser.dart';
 import '../../state/sync_providers.dart';
@@ -21,18 +22,29 @@ class SyncHubScreen extends ConsumerStatefulWidget {
 }
 
 class _SyncHubScreenState extends ConsumerState<SyncHubScreen> {
-  String _tab = 'NOTIF';
+  late String _tab;
   late final TextEditingController _notifTitleCtrl;
   late final TextEditingController _notifBodyCtrl;
   final TextEditingController _csvCtrl = TextEditingController();
   List<ParsedStatementItem> _parsedRows = const [];
   int? _targetAccountId;
 
+  bool get _notifDisabledOnPlatform =>
+      AndroidNotificationSyncService.isNotificationFeatureDisabledOnPlatform;
+
   @override
   void initState() {
     super.initState();
+    _tab = _notifDisabledOnPlatform ? 'CSV' : 'NOTIF';
     _notifTitleCtrl = TextEditingController();
     _notifBodyCtrl = TextEditingController();
+    if (AndroidNotificationSyncService.isSupported) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ref.read(androidNotificationBridgeProvider.notifier).refreshAndDrain();
+        }
+      });
+    }
   }
 
   Future<void> _pickCsvFile() async {
@@ -156,10 +168,13 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen> {
     final categories = ref.watch(categoriesProvider);
     final syncSettings = ref.watch(syncSettingsProvider);
     final pendingTx = ref.watch(pendingTransactionsProvider);
+    final notifBridge = ref.watch(androidNotificationBridgeProvider);
 
     final effectiveAccId = accounts.any((a) => a.id == _targetAccountId)
         ? _targetAccountId
         : (accounts.isNotEmpty ? accounts.first.id : null);
+
+    final showNotifTab = !_notifDisabledOnPlatform && _tab == 'NOTIF';
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -173,16 +188,111 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: [
-          SegmentedChoice<String>(
-            value: _tab,
-            options: const [
-              ('NOTIF', 'Baca Notifikasi'),
-              ('CSV', 'Impor Mutasi'),
+          if (!_notifDisabledOnPlatform) ...[
+            SegmentedChoice<String>(
+              value: _tab,
+              options: const [
+                ('NOTIF', 'Baca Notifikasi'),
+                ('CSV', 'Impor Mutasi'),
+              ],
+              onChanged: (next) => setState(() => _tab = next),
+            ),
+            const SizedBox(height: 14),
+          ],
+          if (showNotifTab) ...[
+            if (notifBridge.isSupported) ...[
+              AppCard(
+                backgroundColor: notifBridge.permissionGranted
+                    ? AppColors.incomeSoft
+                    : AppColors.warningSoft,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          notifBridge.permissionGranted
+                              ? Icons.notifications_active_rounded
+                              : Icons.notifications_off_outlined,
+                          color: notifBridge.permissionGranted
+                              ? AppColors.income
+                              : AppColors.warning,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'Deteksi Otomatis Android',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        StatusBadge(
+                          label: notifBridge.permissionGranted
+                              ? (syncSettings.enabled ? 'Aktif' : 'Dijeda')
+                              : 'Izin Mati',
+                          color: notifBridge.permissionGranted
+                              ? (syncSettings.enabled
+                                  ? AppColors.income
+                                  : AppColors.textSecondary)
+                              : AppColors.warning,
+                          softColor: AppColors.surface,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      notifBridge.permissionGranted
+                          ? 'Akses notifikasi Android sudah aktif. Transaksi dari GoPay, DANA, OVO, QRIS, dan m-Banking akan terbaca otomatis saat notifikasi masuk.'
+                          : 'Izinkan Budgetin Aja membaca notifikasi agar pembayaran GoPay, DANA, OVO, QRIS, dan m-Banking tercatat otomatis tanpa ketik manual.',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.textSecondary,
+                        height: 1.45,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: () => ref
+                                .read(androidNotificationBridgeProvider.notifier)
+                                .openSettings(),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: notifBridge.permissionGranted
+                                  ? AppColors.income
+                                  : AppColors.warning,
+                            ),
+                            icon: const Icon(Icons.settings_outlined, size: 17),
+                            label: Text(
+                              notifBridge.permissionGranted
+                                  ? 'Kelola Izin Notifikasi'
+                                  : 'Aktifkan Izin Notifikasi',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton(
+                          onPressed: () => ref
+                              .read(androidNotificationBridgeProvider.notifier)
+                              .refreshAndDrain(),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 50),
+                            backgroundColor: AppColors.surface,
+                          ),
+                          child: const Text('Cek'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
             ],
-            onChanged: (next) => setState(() => _tab = next),
-          ),
-          const SizedBox(height: 14),
-          if (_tab == 'NOTIF') ...[
             AppCard(
               child: Column(
                 children: [
@@ -355,7 +465,7 @@ class _SyncHubScreenState extends ConsumerState<SyncHubScreen> {
                     children: [
                       const Expanded(
                         child: Text(
-                          'Baca Notifikasi Pembayaran',
+                          'Uji Coba / Tempel Teks Notifikasi',
                           style: TextStyle(
                             fontSize: 15.5,
                             fontWeight: FontWeight.w800,

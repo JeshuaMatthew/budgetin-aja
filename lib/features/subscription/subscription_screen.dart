@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/config/env_config.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/expressive_motion.dart';
 import '../../core/utils/format.dart';
 import '../../core/utils/web_file_helper.dart';
 import '../../core/widgets/common.dart';
@@ -12,6 +14,7 @@ import '../../core/widgets/proof_preview_card.dart';
 import '../../data/app_database.dart';
 import '../../data/providers.dart';
 import '../../data/subscription_repository.dart';
+import '../../services/storage/vercel_blob_service.dart';
 
 class SubscriptionScreen extends ConsumerStatefulWidget {
   const SubscriptionScreen({super.key});
@@ -21,7 +24,7 @@ class SubscriptionScreen extends ConsumerStatefulWidget {
 }
 
 class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
-  static const List<String> _paymentMethods = ['QRIS Statis', 'Transfer BCA', 'DANA / GoPay'];
+  static const List<String> _paymentMethods = ['QRIS', 'Transfer DANA'];
 
   SubscriptionPlanInfo _selectedPlan = SubscriptionPlanInfo.plans.first;
   String _paymentMethod = _paymentMethods.first;
@@ -52,13 +55,66 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
   }
 
   String get _paymentInstruction {
-    if (_paymentMethod == 'QRIS Statis') {
-      return 'Scan QRIS Statis "Budgetin Aja Official" senilai tepat sesuai paket yang dipilih.';
+    if (_paymentMethod == 'QRIS') {
+      return 'Scan QRIS "Any Stuff Business" (NMID: ID1026596740278) senilai tepat sesuai paket yang dipilih.';
     }
-    if (_paymentMethod == 'Transfer BCA') {
-      return 'Transfer ke BCA 8271-0049-12 a.n. Budgetin Aja Student Finance.';
-    }
-    return 'Kirim ke DANA / GoPay 0812-9000-4412 a.n. Budgetin Aja.';
+    return 'Transfer ke rekening e-money DANA 089656000791 a.n. SIMON SITUMORANG.';
+  }
+
+  void _showZoomedQris() {
+    showExpressiveDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(20),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'QRIS Any Stuff Business',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 440),
+                  child: Image.asset(
+                    'assets/images/qris_payment.jpg',
+                    fit: BoxFit.contain,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Nominal: ${Format.rupiah(_selectedPlan.price)}',
+                style: const TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.primary,
+                  fontFeatures: AppTheme.tabularFigures,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _copyText(String value, String label) async {
@@ -94,9 +150,47 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
     }
   }
 
+  static const int _maxFirestoreProofChars = 495000;
+
+  Future<void> _linkGoogleAccount() async {
+    if (_submitting) return;
+    setState(() => _submitting = true);
+    try {
+      await ref.read(firebaseSyncProvider.notifier).signInWithGoogle();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Akun Google berhasil terhubung! Sekarang kamu bisa kirim bukti ke Cloud.'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
   Future<void> _uploadImage() async {
-    final picked = await WebFileHelper.pickImageAsDataUrl();
+    await EnvConfig.load();
+    final useBlob = EnvConfig.hasVercelBlob;
+    final picked = await WebFileHelper.pickImageAsDataUrl(
+      maxWidth: useBlob ? 1400 : 960,
+      imageQuality: useBlob ? 80 : 65,
+    );
     if (picked == null || !mounted) return;
+    if (!useBlob && picked.dataUrl.length > _maxFirestoreProofChars) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Ukuran foto terlalu besar (> 370 KB). Coba pilih atau potong screenshot yang lebih kecil ya.',
+          ),
+        ),
+      );
+      return;
+    }
     setState(() {
       _proofDataUrl = picked.dataUrl;
       _proofFileName = picked.fileName;
@@ -105,6 +199,14 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
 
   Future<void> _submitProof(AppUser user) async {
     if (_submitting) return;
+    if (!user.isFirebaseBacked) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Hubungkan akun Google dulu supaya bukti transfer bisa dicek Admin di Cloud.'),
+        ),
+      );
+      return;
+    }
     if (_proofDataUrl == null || _proofFileName == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -115,17 +217,35 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
     }
     setState(() => _submitting = true);
     try {
+      await EnvConfig.load();
+      var finalProofRef = _proofDataUrl!;
+      if (EnvConfig.hasVercelBlob) {
+        final uploadedUrl = await VercelBlobService.uploadProofDataUrl(
+          dataUrl: _proofDataUrl!,
+          fileName: _proofFileName!,
+        );
+        if (uploadedUrl != null) {
+          finalProofRef = uploadedUrl;
+        } else if (_proofDataUrl!.length > _maxFirestoreProofChars) {
+          throw Exception(
+            'Gagal mengunggah foto ke Vercel Blob dan ukuran gambar terlalu besar untuk cadangan Firestore.',
+          );
+        }
+      } else if (_proofDataUrl!.length > _maxFirestoreProofChars) {
+        throw Exception(
+          'Ukuran foto bukti transfer melebihi batas Cloud. Silakan pilih gambar yang lebih kecil.',
+        );
+      }
+
       final sub = ref.read(subscriptionRepoProvider).submitPaymentProof(
             userId: user.id,
             plan: _selectedPlan,
             paymentMethod: _paymentMethod,
-            proofImageDataUrl: _proofDataUrl!,
+            proofImageDataUrl: finalProofRef,
             proofFileName: _proofFileName!,
             note: _noteCtrl.text,
           );
-      if (user.isFirebaseBacked) {
-        await ref.read(firebaseSyncProvider.notifier).submitPaymentProofToCloud(user, sub);
-      }
+      await ref.read(firebaseSyncProvider.notifier).submitPaymentProofToCloud(user, sub);
       if (!mounted) return;
       setState(() {
         _proofDataUrl = null;
@@ -151,7 +271,6 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
     final submissions = ref.watch(userSubmissionsProvider);
-    final cloud = ref.watch(firebaseSyncProvider);
     if (user == null) {
       return const Scaffold(body: Center(child: ExpressiveLoadingIndicator()));
     }
@@ -162,7 +281,6 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
     final limit = SubscriptionRepository.dailyQuotaLimit(user);
     final trialLeft = SubscriptionRepository.trialDaysRemaining(user);
     final hasCloudAccess = SubscriptionRepository.hasPremiumAccess(user);
-    final canSeeAdminButton = !cloud.isSignedIn || cloud.isFirebaseAdmin;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -172,21 +290,6 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
           onPressed: () => context.pop(),
           icon: const Icon(Icons.arrow_back_rounded),
         ),
-        actions: [
-          if (canSeeAdminButton)
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: FilledButton.tonalIcon(
-                onPressed: () => context.push('/admin'),
-                icon: const Icon(Icons.verified_user_rounded, size: 16),
-                label: Text(cloud.isFirebaseAdmin ? 'Admin' : 'Cek Bukti'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 40),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                ),
-              ),
-            ),
-        ],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
@@ -633,7 +736,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      if (_paymentMethod == 'QRIS Statis')
+                      if (_paymentMethod == 'QRIS')
                         Center(
                           child: Container(
                             padding: const EdgeInsets.all(14),
@@ -650,26 +753,28 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                             ),
                             child: Column(
                               children: [
-                                const Text(
-                                  'QRIS BUDGETIN AJA',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 0.4,
-                                    color: AppColors.textPrimary,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                SizedBox(
-                                  width: 148,
-                                  height: 148,
-                                  child: CustomPaint(
-                                    painter: _StaticQrisPainter(
-                                      seed: '${_selectedPlan.id}:${_selectedPlan.price}',
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: _showZoomedQris,
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: Image.asset(
+                                      'assets/images/qris_payment.jpg',
+                                      width: 240,
+                                      fit: BoxFit.contain,
+                                      filterQuality: FilterQuality.high,
                                     ),
                                   ),
                                 ),
                                 const SizedBox(height: 8),
+                                const Text(
+                                  'Ketuk gambar untuk memperbesar',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.textTertiary,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
                                 Text(
                                   'Nominal: ${Format.rupiah(_selectedPlan.price)}',
                                   style: const TextStyle(
@@ -683,63 +788,33 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                             ),
                           ),
                         )
-                      else if (_paymentMethod == 'Transfer BCA')
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'BCA · 8271004912',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.textPrimary,
-                                    fontFeatures: AppTheme.tabularFigures,
-                                  ),
-                                ),
-                                Text(
-                                  'a.n. Budgetin Aja Student Finance',
-                                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                                ),
-                              ],
-                            ),
-                            FilledButton.tonalIcon(
-                              onPressed: () => _copyText('8271004912', 'No. Rekening BCA'),
-                              icon: const Icon(Icons.copy_rounded, size: 15),
-                              label: const Text('Salin'),
-                              style: FilledButton.styleFrom(
-                                minimumSize: const Size(0, 38),
-                                padding: const EdgeInsets.symmetric(horizontal: 14),
-                              ),
-                            ),
-                          ],
-                        )
                       else
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'DANA / GoPay · 081290004412',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.textPrimary,
-                                    fontFeatures: AppTheme.tabularFigures,
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'DANA · 089656000791',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.textPrimary,
+                                      fontFeatures: AppTheme.tabularFigures,
+                                    ),
                                   ),
-                                ),
-                                Text(
-                                  'a.n. Budgetin Aja',
-                                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                                ),
-                              ],
+                                  Text(
+                                    'a.n. SIMON SITUMORANG',
+                                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                                  ),
+                                ],
+                              ),
                             ),
+                            const SizedBox(width: 8),
                             FilledButton.tonalIcon(
-                              onPressed: () => _copyText('081290004412', 'Nomor E-Wallet'),
+                              onPressed: () => _copyText('089656000791', 'Nomor DANA'),
                               icon: const Icon(Icons.copy_rounded, size: 15),
                               label: const Text('Salin'),
                               style: FilledButton.styleFrom(
@@ -779,6 +854,44 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
+                if (!user.isFirebaseBacked) ...[
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.warningSoft,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text(
+                          'Hubungkan Akun Google Dulu',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Pembelian Premium butuh akun Google agar bukti transfer masuk ke antrean Admin dan Cloud Sync aktif.',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.textSecondary,
+                            height: 1.4,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        FilledButton.tonalIcon(
+                          onPressed: _submitting ? null : _linkGoogleAccount,
+                          icon: const Icon(Icons.login_rounded, size: 17),
+                          label: const Text('Hubungkan Akun Google'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
                 if (_submitting) ...[
                   const ExpressiveWavyProgress(
                     value: null,
@@ -909,65 +1022,4 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
       ),
     );
   }
-}
-
-class _StaticQrisPainter extends CustomPainter {
-  const _StaticQrisPainter({required this.seed});
-
-  final String seed;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const grid = 21;
-    final cell = size.width / grid;
-    final darkPaint = Paint()..color = const Color(0xFF0F172A);
-    final accentPaint = Paint()..color = AppColors.primary;
-
-    bool isFinder(int r, int c) {
-      final inTopLeft = r < 7 && c < 7;
-      final inTopRight = r < 7 && c >= grid - 7;
-      final inBottomLeft = r >= grid - 7 && c < 7;
-      if (!inTopLeft && !inTopRight && !inBottomLeft) return false;
-      final lr = r >= grid - 7 ? r - (grid - 7) : r;
-      final lc = c >= grid - 7 ? c - (grid - 7) : c;
-      if (lr == 0 || lr == 6 || lc == 0 || lc == 6) return true;
-      if (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4) return true;
-      return false;
-    }
-
-    var hash = 2166136261;
-    for (final code in seed.codeUnits) {
-      hash ^= code;
-      hash = (hash * 16777619) & 0x7FFFFFFF;
-    }
-
-    for (var r = 0; r < grid; r++) {
-      for (var c = 0; c < grid; c++) {
-        if (isFinder(r, c)) {
-          canvas.drawRect(
-            Rect.fromLTWH(c * cell, r * cell, cell - 0.5, cell - 0.5),
-            darkPaint,
-          );
-          continue;
-        }
-        // Skip separator rings around finder patterns
-        final nearTL = r <= 7 && c <= 7;
-        final nearTR = r <= 7 && c >= grid - 8;
-        final nearBL = r >= grid - 8 && c <= 7;
-        if (nearTL || nearTR || nearBL) continue;
-
-        final v = ((r * 31 + c * 17 + hash) ^ (r * c + 13)) % 5;
-        if (v == 0 || v == 2) {
-          final isCenterBadge = r >= 9 && r <= 11 && c >= 9 && c <= 11;
-          canvas.drawRect(
-            Rect.fromLTWH(c * cell, r * cell, cell - 0.5, cell - 0.5),
-            isCenterBadge ? accentPaint : darkPaint,
-          );
-        }
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _StaticQrisPainter oldDelegate) => oldDelegate.seed != seed;
 }

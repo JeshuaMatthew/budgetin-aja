@@ -54,8 +54,13 @@ class FinanceRepository {
     required int amount,
     required DateTime date,
     String? description,
+    List<TransactionItem> items = const [],
   }) {
     final clean = description?.trim();
+    final cleanItems = items
+        .where((e) => e.name.trim().isNotEmpty && e.price > 0)
+        .map((e) => TransactionItem(name: e.name.trim(), price: e.price))
+        .toList();
     _db.transactions.add(
       TransactionModel(
         id: _db.nextId('transactions'),
@@ -66,6 +71,7 @@ class FinanceRepository {
         amount: amount,
         transactionDate: date,
         description: (clean != null && clean.isNotEmpty) ? clean : null,
+        items: cleanItems,
         createdAt: DateTime.now(),
       ),
     );
@@ -80,10 +86,15 @@ class FinanceRepository {
     required int amount,
     required DateTime date,
     String? description,
+    List<TransactionItem>? items,
   }) {
     final idx = _db.transactions.indexWhere((t) => t.id == id);
     if (idx == -1) return;
     final clean = description?.trim();
+    final cleanItems = items
+        ?.where((e) => e.name.trim().isNotEmpty && e.price > 0)
+        .map((e) => TransactionItem(name: e.name.trim(), price: e.price))
+        .toList();
     _db.transactions[idx] = _db.transactions[idx].copyWith(
       accountId: accountId,
       categoryId: categoryId,
@@ -92,6 +103,7 @@ class FinanceRepository {
       transactionDate: date,
       description: (clean != null && clean.isNotEmpty) ? clean : null,
       clearDescription: clean == null || clean.isEmpty,
+      items: cleanItems,
     );
     _db.persist();
   }
@@ -164,6 +176,27 @@ class FinanceRepository {
       ),
     );
     _db.persist();
+  }
+
+  bool categoryHasUsage(int userId, int categoryId) {
+    final usedInTx = _db.transactions.any(
+      (t) => t.userId == userId && t.categoryId == categoryId,
+    );
+    if (usedInTx) return true;
+    return _db.budgets.any(
+      (b) => b.userId == userId && b.categoryId == categoryId,
+    );
+  }
+
+  bool deleteCategory(int userId, int categoryId) {
+    if (categoryHasUsage(userId, categoryId)) return false;
+    final before = _db.categories.length;
+    _db.categories.removeWhere((c) => c.userId == userId && c.id == categoryId);
+    if (_db.categories.length != before) {
+      _db.persist();
+      return true;
+    }
+    return false;
   }
 
   void addGoal(

@@ -10,24 +10,18 @@ class CloudSyncState {
   const CloudSyncState({
     this.firebaseAvailable = false,
     this.firebaseUser,
-    this.isFirebaseAdmin = false,
     this.syncing = false,
     this.lastSyncedAt,
     this.errorMessage,
     this.remoteSubmissions = const [],
-    this.remoteLogs = const [],
-    this.remoteUsers = const [],
   });
 
   final bool firebaseAvailable;
   final FirebaseAuthUserInfo? firebaseUser;
-  final bool isFirebaseAdmin;
   final bool syncing;
   final DateTime? lastSyncedAt;
   final String? errorMessage;
   final List<PaymentSubmissionModel> remoteSubmissions;
-  final List<VerificationAuditLogModel> remoteLogs;
-  final List<AppUser> remoteUsers;
 
   bool get isSignedIn => firebaseUser != null;
 
@@ -35,25 +29,19 @@ class CloudSyncState {
     bool? firebaseAvailable,
     FirebaseAuthUserInfo? firebaseUser,
     bool clearFirebaseUser = false,
-    bool? isFirebaseAdmin,
     bool? syncing,
     DateTime? lastSyncedAt,
     String? errorMessage,
     bool clearError = false,
     List<PaymentSubmissionModel>? remoteSubmissions,
-    List<VerificationAuditLogModel>? remoteLogs,
-    List<AppUser>? remoteUsers,
   }) {
     return CloudSyncState(
       firebaseAvailable: firebaseAvailable ?? this.firebaseAvailable,
       firebaseUser: clearFirebaseUser ? null : (firebaseUser ?? this.firebaseUser),
-      isFirebaseAdmin: isFirebaseAdmin ?? this.isFirebaseAdmin,
       syncing: syncing ?? this.syncing,
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       remoteSubmissions: remoteSubmissions ?? this.remoteSubmissions,
-      remoteLogs: remoteLogs ?? this.remoteLogs,
-      remoteUsers: remoteUsers ?? this.remoteUsers,
     );
   }
 }
@@ -63,7 +51,6 @@ class FirebaseSyncService extends StateNotifier<CloudSyncState> {
 
   final Ref _ref;
   String? _activeUid;
-  int _lastPendingCount = -1;
   String? _lastKnownTier;
   Timer? _debounceTimer;
   bool _suppressAutoPush = false;
@@ -108,12 +95,10 @@ class FirebaseSyncService extends StateNotifier<CloudSyncState> {
 
   Future<void> _attachSession(FirebaseAuthUserInfo fbUser, AppUser localUser) async {
     _activeUid = fbUser.uid;
-    final isAdmin = await FirebaseBridge.checkIsAdmin();
     if (!mounted) return;
 
     state = state.copyWith(
       firebaseUser: fbUser,
-      isFirebaseAdmin: isAdmin,
       syncing: true,
       clearError: true,
     );
@@ -150,78 +135,24 @@ class FirebaseSyncService extends StateNotifier<CloudSyncState> {
         },
       );
 
-      // Subscribe to user's own payment submissions or all submissions for admin
-      if (isAdmin) {
-        FirebaseBridge.subscribeCollection(
-          'admin_submissions',
-          'paymentSubmissions',
-          onData: (rows) {
-            if (!mounted) return;
-            final list = rows
-                .map((r) => PaymentSubmissionModel.fromJson(_normalizeSubmissionRow(r)))
-                .toList()
-              ..sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
-            final pendingNow =
-                list.where((s) => s.status == PaymentStatus.pending.code).length;
-            if (_lastPendingCount >= 0 && pendingNow > _lastPendingCount) {
-              WebFileHelper.showBrowserNotification(
-                title: 'Budgetin Aja Admin',
-                body: '$pendingNow bukti bayar baru menunggu verifikasi.',
-              );
-            }
-            _lastPendingCount = pendingNow;
-            state = state.copyWith(remoteSubmissions: list);
-          },
-          onError: (err) {
-            if (mounted) state = state.copyWith(errorMessage: err);
-          },
-        );
-
-        FirebaseBridge.subscribeCollection(
-          'admin_logs',
-          'verificationLogs',
-          onData: (rows) {
-            if (!mounted) return;
-            final logs = rows
-                .map((r) => VerificationAuditLogModel.fromJson(_normalizeLogRow(r)))
-                .toList()
-              ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-            state = state.copyWith(remoteLogs: logs);
-          },
-        );
-
-        FirebaseBridge.subscribeCollection(
-          'admin_users',
-          'users',
-          onData: (rows) {
-            if (!mounted) return;
-            final users = <AppUser>[];
-            for (var i = 0; i < rows.length; i++) {
-              final r = rows[i];
-              users.add(_remoteUserToAppUser(i + 1, r));
-            }
-            state = state.copyWith(remoteUsers: users);
-          },
-        );
-      } else {
-        FirebaseBridge.subscribeCollection(
-          'user_submissions_${fbUser.uid}',
-          'paymentSubmissions',
-          whereField: 'uid',
-          whereValue: fbUser.uid,
-          onData: (rows) {
-            if (!mounted) return;
-            final list = rows
-                .map((r) => PaymentSubmissionModel.fromJson(_normalizeSubmissionRow(r)))
-                .toList()
-              ..sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
-            state = state.copyWith(remoteSubmissions: list);
-          },
-          onError: (err) {
-            if (mounted) state = state.copyWith(errorMessage: err);
-          },
-        );
-      }
+      // Subscribe to the signed-in user's own payment submissions
+      FirebaseBridge.subscribeCollection(
+        'user_submissions_${fbUser.uid}',
+        'paymentSubmissions',
+        whereField: 'uid',
+        whereValue: fbUser.uid,
+        onData: (rows) {
+          if (!mounted) return;
+          final list = rows
+              .map((r) => PaymentSubmissionModel.fromJson(_normalizeSubmissionRow(r)))
+              .toList()
+            ..sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
+          state = state.copyWith(remoteSubmissions: list);
+        },
+        onError: (err) {
+          if (mounted) state = state.copyWith(errorMessage: err);
+        },
+      );
 
       final latestUser = _ref.read(currentUserProvider) ?? localUser;
       _lastKnownTier = SubscriptionRepository.effectiveTier(latestUser).code;
@@ -252,45 +183,6 @@ class FirebaseSyncService extends StateNotifier<CloudSyncState> {
       'firebaseUid': r['uid'],
       'userId': (r['userId'] as num?)?.toInt() ?? 0,
     };
-  }
-
-  Map<String, dynamic> _normalizeLogRow(Map<String, dynamic> r) {
-    return {
-      ...r,
-      'firebaseUid': r['uid'],
-      'userId': (r['userId'] as num?)?.toInt() ?? 0,
-    };
-  }
-
-  AppUser _remoteUserToAppUser(int syntheticId, Map<String, dynamic> m) {
-    return AppUser(
-      id: syntheticId,
-      firebaseUid: m['uid'] as String? ?? m['_docId'] as String?,
-      name: m['name'] as String? ?? 'Mahasiswa',
-      email: m['email'] as String? ?? '',
-      passwordHash: '',
-      onboarded: m['onboarded'] as bool? ?? false,
-      status: m['status'] as String?,
-      monthlyIncome: (m['monthlyIncome'] as num?)?.toInt() ?? 0,
-      moneySources: List<String>.from(m['moneySources'] as List? ?? const []),
-      financialGoals: List<String>.from(m['financialGoals'] as List? ?? const []),
-      dailyReminder: m['dailyReminder'] as bool? ?? true,
-      reminderHour: (m['reminderHour'] as num?)?.toInt() ?? 20,
-      reminderMinute: (m['reminderMinute'] as num?)?.toInt() ?? 0,
-      privacyConsentAccepted: m['privacyConsentAccepted'] as bool? ?? false,
-      subscriptionTier: m['subscriptionTier'] as String? ?? 'FREE',
-      trialUsed: m['trialUsed'] as bool? ?? false,
-      trialStartedAt: m['trialStartedAt'] != null
-          ? DateTime.tryParse(m['trialStartedAt'] as String)
-          : null,
-      premiumExpiresAt: m['premiumExpiresAt'] != null
-          ? DateTime.tryParse(m['premiumExpiresAt'] as String)
-          : null,
-      aiQuotaUsedToday: (m['aiQuotaUsedToday'] as num?)?.toInt() ?? 0,
-      aiQuotaDateKey: m['aiQuotaDateKey'] as String?,
-      rejectionReason: m['rejectionReason'] as String?,
-      createdAt: DateTime.tryParse(m['createdAt'] as String? ?? '') ?? DateTime.now(),
-    );
   }
 
   void _applyRemoteUserDoc(int localUserId, Map<String, dynamic> doc) {
@@ -469,105 +361,6 @@ class FirebaseSyncService extends StateNotifier<CloudSyncState> {
     });
   }
 
-  Future<void> adminApproveSubmission(PaymentSubmissionModel sub, String adminLabel) async {
-    final adminUid = state.firebaseUser?.uid;
-    final targetUid = sub.firebaseUid;
-    if (adminUid == null || targetUid == null || !state.isFirebaseAdmin) return;
-
-    final now = DateTime.now();
-    final plan = SubscriptionPlanInfo.byId(sub.planId);
-    final docId = sub.remoteDocId ?? 'sub_${sub.id}';
-
-    await FirebaseBridge.updateDocument('paymentSubmissions/$docId', {
-      'status': PaymentStatus.approved.code,
-      'rejectionReason': null,
-      'reviewedAt': now.toIso8601String(),
-      'reviewedBy': adminLabel,
-    });
-
-    final userDoc = await FirebaseBridge.getDocument('users/$targetUid');
-    final existingExpStr = userDoc?['premiumExpiresAt'] as String?;
-    final existingExp = existingExpStr != null ? DateTime.tryParse(existingExpStr) : null;
-    final base = (existingExp != null && existingExp.isAfter(now)) ? existingExp : now;
-    final nextExp = base.add(Duration(days: plan.durationDays));
-
-    await FirebaseBridge.updateDocument('users/$targetUid', {
-      'subscriptionTier': SubscriptionTier.premium.code,
-      'premiumExpiresAt': nextExp.toIso8601String(),
-      'rejectionReason': null,
-      'updatedAt': now.toIso8601String(),
-    });
-
-    final logId = now.millisecondsSinceEpoch;
-    await FirebaseBridge.setDocument('verificationLogs/log_$logId', {
-      'id': logId,
-      'submissionId': docId,
-      'uid': targetUid,
-      'userName': sub.userName,
-      'action': PaymentStatus.approved.code,
-      'adminUid': adminUid,
-      'adminLabel': adminLabel,
-      'reason': 'Aktivasi ${sub.planLabel} (${sub.paymentMethod})',
-      'createdAt': now.toIso8601String(),
-    }, merge: false);
-  }
-
-  Future<void> adminRejectSubmission(
-    PaymentSubmissionModel sub,
-    String reason,
-    String adminLabel,
-  ) async {
-    final adminUid = state.firebaseUser?.uid;
-    final targetUid = sub.firebaseUid;
-    if (adminUid == null || targetUid == null || !state.isFirebaseAdmin) return;
-
-    final now = DateTime.now();
-    final cleanReason = reason.trim().isEmpty
-        ? 'Bukti pembayaran tidak jelas atau nominal tidak sesuai.'
-        : reason.trim();
-    final docId = sub.remoteDocId ?? 'sub_${sub.id}';
-
-    await FirebaseBridge.updateDocument('paymentSubmissions/$docId', {
-      'status': PaymentStatus.rejected.code,
-      'rejectionReason': cleanReason,
-      'reviewedAt': now.toIso8601String(),
-      'reviewedBy': adminLabel,
-    });
-
-    await FirebaseBridge.updateDocument('users/$targetUid', {
-      'subscriptionTier': SubscriptionTier.rejected.code,
-      'rejectionReason': cleanReason,
-      'updatedAt': now.toIso8601String(),
-    });
-
-    final logId = now.millisecondsSinceEpoch;
-    await FirebaseBridge.setDocument('verificationLogs/log_$logId', {
-      'id': logId,
-      'submissionId': docId,
-      'uid': targetUid,
-      'userName': sub.userName,
-      'action': PaymentStatus.rejected.code,
-      'adminUid': adminUid,
-      'adminLabel': adminLabel,
-      'reason': cleanReason,
-      'createdAt': now.toIso8601String(),
-    }, merge: false);
-  }
-
-  Future<void> adminRegisterAdminUid({
-    required String uid,
-    required String email,
-    required String label,
-  }) async {
-    if (!state.isFirebaseAdmin) return;
-    await FirebaseBridge.setDocument('admins/$uid', {
-      'uid': uid.trim(),
-      'email': email.trim(),
-      'label': label.trim(),
-      'createdAt': DateTime.now().toIso8601String(),
-    }, merge: false);
-  }
-
   Future<void> _pushHybridVault(String uid, AppUser user) async {
     final db = AppDatabase.instance;
 
@@ -697,19 +490,12 @@ class FirebaseSyncService extends StateNotifier<CloudSyncState> {
       FirebaseBridge.unsubscribe('user_$uid');
       FirebaseBridge.unsubscribe('user_submissions_$uid');
     }
-    FirebaseBridge.unsubscribe('admin_submissions');
-    FirebaseBridge.unsubscribe('admin_logs');
-    FirebaseBridge.unsubscribe('admin_users');
     _activeUid = null;
     _lastKnownTier = null;
-    _lastPendingCount = -1;
     AppDatabase.instance.onPersistCallback = null;
     state = state.copyWith(
       clearFirebaseUser: true,
-      isFirebaseAdmin: false,
       remoteSubmissions: const [],
-      remoteLogs: const [],
-      remoteUsers: const [],
       clearError: true,
     );
   }

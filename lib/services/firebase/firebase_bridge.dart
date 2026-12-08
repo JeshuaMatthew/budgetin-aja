@@ -1,5 +1,6 @@
 import 'firebase_bridge_stub.dart'
-    if (dart.library.js_interop) 'firebase_bridge_web.dart' as impl;
+    if (dart.library.js_interop) 'firebase_bridge_web.dart'
+    if (dart.library.io) 'firebase_bridge_io.dart' as impl;
 
 class FirebaseAuthUserInfo {
   const FirebaseAuthUserInfo({

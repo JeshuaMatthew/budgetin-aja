@@ -9,6 +9,7 @@ class ParsedReceiptDraft {
     required this.needsCleanup,
     required this.confidenceNote,
     required this.rawText,
+    this.items = const [],
     this.suggestedCategoryKeyword,
     this.suggestedAccountKeyword,
   });
@@ -20,6 +21,7 @@ class ParsedReceiptDraft {
   final bool needsCleanup;
   final String confidenceNote;
   final String rawText;
+  final List<TransactionItem> items;
   final String? suggestedCategoryKeyword;
   final String? suggestedAccountKeyword;
 }

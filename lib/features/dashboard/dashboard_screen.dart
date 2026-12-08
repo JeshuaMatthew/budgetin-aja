@@ -15,14 +15,12 @@ import '../../domain/forecast.dart';
 import '../../domain/insight.dart';
 import '../../notifications/notification_service.dart';
 import '../../state/dashboard_providers.dart';
-import '../../state/notification_providers.dart';
 import '../../state/privacy_providers.dart';
 import '../../state/sync_providers.dart';
 import '../accounts/accounts_screen.dart';
 import '../ai_entry/receipt_scan_sheet.dart';
 import '../ai_entry/voice_entry_sheet.dart';
 import '../transactions/transaction_sheet.dart';
-import 'notification_sheet.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -93,7 +91,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final transactions = ref.watch(transactionsProvider);
     final hideBalance = ref.watch(hideBalanceProvider);
     final pendingTx = ref.watch(pendingTransactionsProvider);
-    final unreadCount = ref.watch(unreadNotificationCountProvider);
 
     final user = dashboard.user;
     final firstName = user.name.trim().split(RegExp(r'\s+')).firstOrNull ?? 'Teman';
@@ -177,44 +174,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 color: tierColor,
                 softColor: tierSoft,
                 onTap: () => context.push('/subscription'),
-              ),
-              const SizedBox(width: 8),
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  IconButton.filledTonal(
-                    onPressed: () => NotificationSheet.show(context),
-                    tooltip: 'Notifikasi',
-                    style: IconButton.styleFrom(
-                      backgroundColor: AppColors.surface,
-                      foregroundColor: AppColors.textPrimary,
-                      minimumSize: const Size(46, 46),
-                    ),
-                    icon: const Icon(Icons.notifications_outlined, size: 22),
-                  ),
-                  if (unreadCount > 0)
-                    Positioned(
-                      top: -2,
-                      right: -2,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                        constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
-                        decoration: const BoxDecoration(
-                          color: AppColors.expense,
-                          shape: BoxShape.circle,
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          unreadCount > 9 ? '9+' : '$unreadCount',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
               ),
             ],
           ),
