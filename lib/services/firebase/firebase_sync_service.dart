@@ -477,6 +477,7 @@ class FirebaseSyncService extends StateNotifier<CloudSyncState> {
           db.savingsGoals.add(SavingsGoalModel.fromJson({...r, 'userId': user.id}));
         }
       }
+      db.syncSequenceFloors();
       db.persist(triggerCloudSync: false);
     } finally {
       _suppressAutoPush = false;

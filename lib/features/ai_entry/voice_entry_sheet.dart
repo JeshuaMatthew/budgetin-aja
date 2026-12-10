@@ -186,10 +186,14 @@ class _VoiceEntrySheetState extends ConsumerState<VoiceEntrySheet> {
 
     if (SubscriptionRepository.remainingQuotaToday(user) <= 0) {
       final limit = SubscriptionRepository.dailyQuotaLimit(user);
+      final isTrial = SubscriptionRepository.isTrialActive(user);
       setState(() {
         _quotaExhausted = true;
-        _error =
-            'Kuota harian ($limit/hari) sudah habis. Coba gratis 7 hari atau langganan Premium biar lebih leluasa.';
+        _error = limit == 0
+            ? 'Kuota AI belum aktif di paket Gratis. Aktifkan Coba Gratis 1 Bulan (5 kali/hari) atau langganan Premium (50 kali/hari).'
+            : isTrial
+                ? 'Kuota harian Coba Gratis ($limit/hari) sudah habis. Langganan Premium biar dapat 50 kali/hari.'
+                : 'Kuota harian ($limit/hari) sudah habis. Coba lagi besok ya.';
       });
       return;
     }
@@ -249,8 +253,9 @@ class _VoiceEntrySheetState extends ConsumerState<VoiceEntrySheet> {
         : kFreeDailyAiQuota;
     final remaining =
         user != null ? SubscriptionRepository.remainingQuotaToday(user) : 0;
-    final isPremium =
-        user != null ? SubscriptionRepository.hasPremiumAccess(user) : false;
+    final isPaidPremium =
+        user != null ? SubscriptionRepository.isPremiumActive(user) : false;
+    final needsActivation = limit == 0;
 
     final canConfirm = !_holdingMic &&
         !_transcribing &&
@@ -419,6 +424,38 @@ class _VoiceEntrySheetState extends ConsumerState<VoiceEntrySheet> {
               ),
             ),
 
+            if (needsActivation && _error == null) ...[
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.primarySoft,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Fitur AI butuh kuota aktif (0/0). Aktifkan Coba Gratis 1 Bulan (5/hari) atau Premium (50/hari) dulu ya.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.onPrimaryContainer,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    TextButton(
+                      onPressed: () {
+                        Navigator.of(context).pop();
+                        context.push('/subscription');
+                      },
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                      child: const Text('Aktifkan Coba Gratis 1 Bulan / Premium'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if (_error != null) ...[
               const SizedBox(height: 14),
               Container(
@@ -438,7 +475,7 @@ class _VoiceEntrySheetState extends ConsumerState<VoiceEntrySheet> {
                         color: AppColors.expense,
                       ),
                     ),
-                    if (_quotaExhausted && !isPremium) ...[
+                    if (_quotaExhausted && !isPaidPremium) ...[
                       const SizedBox(height: 4),
                       TextButton(
                         onPressed: () {
@@ -446,7 +483,11 @@ class _VoiceEntrySheetState extends ConsumerState<VoiceEntrySheet> {
                           context.push('/subscription');
                         },
                         style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                        child: const Text('Coba Gratis 7 Hari / Premium'),
+                        child: Text(
+                          needsActivation
+                              ? 'Aktifkan Coba Gratis 1 Bulan / Premium'
+                              : 'Upgrade ke Premium (50/hari)',
+                        ),
                       ),
                     ],
                   ],

@@ -137,7 +137,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Coba gratis 7 hari aktif! Kuota harian sekarang 50 kali & data otomatis tersimpan di Cloud.'),
+          content: Text('Coba gratis 1 bulan aktif! Kuota harian sekarang 5 kali & data otomatis tersimpan di Cloud.'),
         ),
       );
     } catch (e) {
@@ -424,7 +424,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'Coba Gratis 7 Hari',
+                          'Coba Gratis 1 Bulan',
                           style: TextStyle(
                             fontSize: 15.5,
                             fontWeight: FontWeight.w800,
@@ -433,7 +433,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                         ),
                         const SizedBox(height: 4),
                         const Text(
-                          'Nikmati kuota 50 kali/hari untuk foto struk & catat suara, plus simpan otomatis di Cloud. Tanpa kartu kredit.',
+                          'Nikmati kuota 5 kali/hari untuk foto struk & catat suara selama 30 hari, plus simpan otomatis di Cloud. Tanpa kartu kredit.',
                           style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
                         ),
                         const SizedBox(height: 12),
@@ -451,7 +451,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                                     Text('Mengaktifkan...'),
                                   ],
                                 )
-                              : const Text('Mulai Coba Gratis 7 Hari'),
+                              : const Text('Mulai Coba Gratis 1 Bulan'),
                         ),
                       ],
                     ),
@@ -520,7 +520,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                 const Divider(height: 16),
                 for (final row in const [
                   ('Catat & atur budget manual', 'Bebas', 'Bebas'),
-                  ('Foto struk & catat suara', '5 kali / hari', '50 kali / hari'),
+                  ('Foto struk & catat suara', 'Tidak ada (0/hari)', '50 kali / hari'),
                   ('Simpan data', 'Di HP ini', 'Otomatis di Cloud'),
                   ('Unduh laporan CSV / JSON / PDF', 'Ada', 'Ada'),
                 ])

@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:budgetin_aja/data/app_database.dart';
 import 'package:budgetin_aja/data/budget_repository.dart';
+import 'package:budgetin_aja/data/subscription_repository.dart';
 import 'package:budgetin_aja/domain/forecast.dart';
 import 'package:budgetin_aja/domain/insight.dart';
 import 'package:budgetin_aja/notifications/notification_service.dart';
@@ -375,6 +376,76 @@ void main() {
       expect(monthly.durationDays, 30);
       expect(semester.price, 60000);
       expect(semester.durationDays, 180);
+    });
+  });
+
+  group('SubscriptionRepository AI quota and 30-day trial', () {
+    test('FREE tier has 0/0 quota, TRIAL has 5/5 for 30 days, PREMIUM has 50/50', () async {
+      SharedPreferences.setMockInitialValues({});
+      final db = AppDatabase.instance;
+      await db.ensureInitialized();
+      db.users.clear();
+
+      final now = DateTime(2026, 12, 10, 12, 0);
+      final user = AppUser(
+        id: db.nextId('users'),
+        name: 'Quota Tester',
+        email: 'quota@kampus.ac.id',
+        passwordHash: hashPasswordSync('123456'),
+        onboarded: true,
+        monthlyIncome: 1500000,
+        moneySources: const [],
+        financialGoals: const [],
+        dailyReminder: false,
+        privacyConsentAccepted: true,
+        subscriptionTier: SubscriptionTier.free.code,
+        trialUsed: false,
+        aiQuotaUsedToday: 0,
+        createdAt: now,
+      );
+      db.users.add(user);
+
+      final repo = SubscriptionRepository(db);
+
+      // FREE: 0/0
+      expect(SubscriptionRepository.dailyQuotaLimit(user, now), 0);
+      expect(SubscriptionRepository.remainingQuotaToday(user, now), 0);
+      final freeAttempt = repo.consumeAiQuota(user.id, now);
+      expect(freeAttempt.allowed, isFalse);
+      expect(freeAttempt.limit, 0);
+      expect(freeAttempt.remaining, 0);
+
+      // Activate 30-day trial -> 5/5
+      repo.activateFreeTrial(user.id, now);
+      final trialUser = db.users.firstWhere((u) => u.id == user.id);
+      expect(SubscriptionRepository.effectiveTier(trialUser, now), SubscriptionTier.trial);
+      expect(SubscriptionRepository.trialDaysRemaining(trialUser, now), 30);
+      expect(SubscriptionRepository.dailyQuotaLimit(trialUser, now), 5);
+      expect(SubscriptionRepository.remainingQuotaToday(trialUser, now), 5);
+
+      for (var i = 1; i <= 5; i++) {
+        final res = repo.consumeAiQuota(user.id, now);
+        expect(res.allowed, isTrue);
+        expect(res.usedToday, i);
+        expect(res.limit, 5);
+        expect(res.remaining, 5 - i);
+      }
+      final trialExhausted = repo.consumeAiQuota(user.id, now);
+      expect(trialExhausted.allowed, isFalse);
+      expect(trialExhausted.limit, 5);
+      expect(trialExhausted.remaining, 0);
+
+      // Expired after 30 days -> back to FREE 0/0
+      final after30Days = now.add(const Duration(days: 30, minutes: 1));
+      expect(SubscriptionRepository.effectiveTier(trialUser, after30Days), SubscriptionTier.free);
+      expect(SubscriptionRepository.dailyQuotaLimit(trialUser, after30Days), 0);
+
+      // Paid PREMIUM -> 50/50
+      final premUser = trialUser.copyWith(
+        subscriptionTier: SubscriptionTier.premium.code,
+        premiumExpiresAt: now.add(const Duration(days: 30)),
+      );
+      expect(SubscriptionRepository.dailyQuotaLimit(premUser, now), 50);
     });
   });
 }

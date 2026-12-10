@@ -236,7 +236,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               iconBg: AppColors.warningSoft,
               title: '3. Data Aman di HP atau Cloud',
               body:
-                  'Untuk akun Gratis, catatanmu tersimpan rapi di HP ini. Kalau pakai Coba Gratis 7 Hari atau Premium, datamu ikut tersinkron aman ke cloud.',
+                  'Untuk akun Gratis, catatanmu tersimpan rapi di HP ini. Kalau pakai Coba Gratis 1 Bulan atau Premium, datamu ikut tersinkron aman ke cloud.',
             ),
           ],
         );

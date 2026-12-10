@@ -33,7 +33,7 @@ enum AccountType {
 
 enum SubscriptionTier {
   free('FREE', 'Gratis'),
-  trial('TRIAL', 'Coba Gratis 7 Hari'),
+  trial('TRIAL', 'Coba Gratis 1 Bulan'),
   pending('PENDING', 'Menunggu Dicek'),
   premium('PREMIUM', 'Premium'),
   rejected('REJECTED', 'Perlu Kirim Ulang');
@@ -734,6 +734,28 @@ class AppDatabase extends ChangeNotifier {
     return next;
   }
 
+  /// Ensures sequence counters stay above all loaded or cloud-synced record IDs.
+  void syncSequenceFloors() {
+    void raise(String table, Iterable<int> ids) {
+      var maxId = _seq[table] ?? 0;
+      for (final id in ids) {
+        if (id > maxId) maxId = id;
+      }
+      if (maxId > (_seq[table] ?? 0)) {
+        _seq[table] = maxId;
+      }
+    }
+
+    raise('users', users.map((e) => e.id));
+    raise('accounts', accounts.map((e) => e.id));
+    raise('categories', categories.map((e) => e.id));
+    raise('transactions', transactions.map((e) => e.id));
+    raise('budgets', budgets.map((e) => e.id));
+    raise('savingsGoals', savingsGoals.map((e) => e.id));
+    raise('paymentSubmissions', paymentSubmissions.map((e) => e.id));
+    raise('verificationLogs', verificationLogs.map((e) => e.id));
+  }
+
   Future<void> _load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -766,6 +788,7 @@ class AppDatabase extends ChangeNotifier {
             .toList();
         final rawSeq = data['seq'] as Map<String, dynamic>? ?? const {};
         _seq = rawSeq.map((k, v) => MapEntry(k, (v as num).toInt()));
+        syncSequenceFloors();
       }
     } catch (_) {
       // Ignore corrupt local storage and start clean.

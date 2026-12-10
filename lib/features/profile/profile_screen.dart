@@ -833,7 +833,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         content: Text(
           hasCloud
               ? 'Catatan transaksi, dompet, dan budgetmu tersinkron otomatis di Cloud sehingga aman dan bisa dibuka dari HP lain. Data cuma bisa diakses oleh akunmu sendiri.\n\nFoto struk belanja tetap disimpan di HP-mu dan rekaman suara langsung dihapus setelah selesai dicatat.'
-              : 'Di akun Gratis, semua catatan transaksi, dompet, dan budget disimpan langsung di HP ini. Kamu bisa coba gratis 7 hari atau pakai Premium kalau mau data otomatis tersimpan di Cloud.\n\nFoto struk tetap aman di HP-mu dan rekaman suara nggak pernah disimpan.',
+              : 'Di akun Gratis, semua catatan transaksi, dompet, dan budget disimpan langsung di HP ini. Kamu bisa coba gratis 1 bulan atau pakai Premium kalau mau data otomatis tersimpan di Cloud.\n\nFoto struk tetap aman di HP-mu dan rekaman suara nggak pernah disimpan.',
         ),
         actions: [
           TextButton(

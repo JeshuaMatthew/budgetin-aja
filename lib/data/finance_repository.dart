@@ -24,7 +24,7 @@ class FinanceRepository {
   int computeAccountBalance(AccountModel acc) {
     var net = 0;
     for (final t in _db.transactions) {
-      if (t.accountId == acc.id) {
+      if (t.accountId == acc.id && t.userId == acc.userId) {
         net += t.type == TxType.income ? t.amount : -t.amount;
       }
     }

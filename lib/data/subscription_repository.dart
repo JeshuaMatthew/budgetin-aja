@@ -1,8 +1,9 @@
 import 'app_database.dart';
 
-const int kFreeDailyAiQuota = 5;
+const int kFreeDailyAiQuota = 0;
+const int kTrialDailyAiQuota = 5;
 const int kPremiumDailyAiQuota = 50;
-const int kTrialDays = 7;
+const int kTrialDays = 30;
 
 class QuotaConsumeResult {
   const QuotaConsumeResult({
@@ -68,7 +69,9 @@ class SubscriptionRepository {
   }
 
   static int dailyQuotaLimit(AppUser u, [DateTime? now]) {
-    return hasPremiumAccess(u, now) ? kPremiumDailyAiQuota : kFreeDailyAiQuota;
+    if (isPremiumActive(u, now)) return kPremiumDailyAiQuota;
+    if (isTrialActive(u, now)) return kTrialDailyAiQuota;
+    return kFreeDailyAiQuota;
   }
 
   static int usedQuotaToday(AppUser u, [DateTime? now]) {
@@ -131,7 +134,7 @@ class SubscriptionRepository {
     if (idx == -1) throw Exception('User $userId tidak ditemukan');
     final user = _db.users[idx];
     if (user.trialUsed) {
-      throw Exception('Uji coba gratis 7 hari hanya dapat diaktifkan 1 kali per akun.');
+      throw Exception('Uji coba gratis 1 bulan hanya dapat diaktifkan 1 kali per akun.');
     }
     if (isPremiumActive(user, ref)) {
       throw Exception('Akun kamu sudah berstatus Premium aktif.');
