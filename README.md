@@ -43,4 +43,6 @@ flutter build apk --release
 ## Rilis APK ke GitHub Releases
 
 - **Rilis manual:** Build APK dengan `flutter build apk --release`, lalu buat rilis baru di halaman [Releases](https://github.com/JeshuaMatthew/budgetin-aja/releases/new) dan unggah `build/app/outputs/flutter-apk/app-release.apk`.
-- **Rilis otomatis (GitHub Actions):** Tambahkan Repository Secret `ENV_FILE` berisi konfigurasi `.env` di **Settings → Secrets and variables → Actions**, lalu push tag versi (misalnya `git tag v1.0.0 && git push origin v1.0.0`) atau jalankan workflow **Release Android APK** dari tab **Actions**.
+- **Rilis otomatis (GitHub Actions):** Tambahkan Repository Secret berikut di **Settings → Secrets and variables → Actions**, lalu push tag versi (misalnya `git tag v1.0.0 && git push origin v1.0.0`) atau jalankan workflow **Release Android APK** dari tab **Actions**:
+  - `ENV_FILE`: isi konfigurasi `.env`.
+  - `ANDROID_DEBUG_KEYSTORE_BASE64`: hasil encode Base64 dari `~/.android/debug.keystore` yang SHA-1-nya sudah terdaftar di Firebase Console agar Google Sign-In berfungsi pada APK hasil build CI.

@@ -63,6 +63,18 @@ jobs:
             echo "org.gradle.workers.max=2"
           } >> android/gradle.properties
 
+      - name: Restore Android debug keystore
+        env:
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
+            mkdir -p "$HOME/.android"
+            printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "$HOME/.android/debug.keystore"
+            keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android | grep -E "SHA1|SHA256" || true
+          else
+            echo "::warning::ANDROID_DEBUG_KEYSTORE_BASE64 secret is not set; Gradle will generate an ephemeral debug keystore whose SHA-1 may not match Firebase Google Sign-In."
+          fi
+
       - name: Build release APK
         run: flutter build apk --release
 
