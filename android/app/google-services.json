@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "995195703798",
+    "project_id": "bold-notch-rg33w",
+    "storage_bucket": "bold-notch-rg33w.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:995195703798:android:9de8897de10937583e77d7",
+        "android_client_info": {
+          "package_name": "com.example.budgetin_aja"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "995195703798-o3qe0g9b4gkh16tfernoed22u8h684k0.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCHSxjfU3I7vOLn4vxgpRERDfmv4xle_Ms"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "995195703798-o3qe0g9b4gkh16tfernoed22u8h684k0.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

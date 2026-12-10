@@ -10,7 +10,28 @@ import 'firebase_bridge.dart';
 
 Future<bool>? _initFuture;
 bool _googleInitialized = false;
+String? _lastInitError;
 final Map<String, StreamSubscription<dynamic>> _subscriptions = {};
+
+FirebaseOptions _envFirebaseOptions() {
+  final oauthClient = EnvConfig.firebaseOAuthClientId.trim();
+  return FirebaseOptions(
+    apiKey: EnvConfig.firebaseApiKey.trim(),
+    appId: EnvConfig.firebaseAppId.trim(),
+    messagingSenderId: EnvConfig.firebaseMessagingSenderId.trim(),
+    projectId: EnvConfig.firebaseProjectId.trim(),
+    authDomain: EnvConfig.firebaseAuthDomain.trim().isEmpty
+        ? null
+        : EnvConfig.firebaseAuthDomain.trim(),
+    storageBucket: EnvConfig.firebaseStorageBucket.trim().isEmpty
+        ? null
+        : EnvConfig.firebaseStorageBucket.trim(),
+    iosClientId:
+        defaultTargetPlatform == TargetPlatform.iOS && oauthClient.isNotEmpty
+            ? oauthClient
+            : null,
+  );
+}
 
 Future<bool> _ensureFirebaseInitialized() {
   if (Platform.environment.containsKey('FLUTTER_TEST')) {
@@ -18,33 +39,33 @@ Future<bool> _ensureFirebaseInitialized() {
   }
   return _initFuture ??= () async {
     try {
+      _lastInitError = null;
       await EnvConfig.load();
-      if (!EnvConfig.isFirebaseConfigured) return false;
 
       if (Firebase.apps.isEmpty) {
-        final oauthClient = EnvConfig.firebaseOAuthClientId.trim();
-        await Firebase.initializeApp(
-          options: FirebaseOptions(
-            apiKey: EnvConfig.firebaseApiKey.trim(),
-            appId: EnvConfig.firebaseAppId.trim(),
-            messagingSenderId: EnvConfig.firebaseMessagingSenderId.trim(),
-            projectId: EnvConfig.firebaseProjectId.trim(),
-            authDomain: EnvConfig.firebaseAuthDomain.trim().isEmpty
-                ? null
-                : EnvConfig.firebaseAuthDomain.trim(),
-            storageBucket: EnvConfig.firebaseStorageBucket.trim().isEmpty
-                ? null
-                : EnvConfig.firebaseStorageBucket.trim(),
-            iosClientId:
-                defaultTargetPlatform == TargetPlatform.iOS && oauthClient.isNotEmpty
-                    ? oauthClient
-                    : null,
-          ),
-        );
+        if (defaultTargetPlatform == TargetPlatform.android) {
+          try {
+            // Prefer native google-services.json resources when bundled.
+            await Firebase.initializeApp();
+          } catch (nativeErr) {
+            if (!EnvConfig.isFirebaseConfigured) {
+              _lastInitError = nativeErr.toString();
+              return false;
+            }
+            await Firebase.initializeApp(options: _envFirebaseOptions());
+          }
+        } else {
+          if (!EnvConfig.isFirebaseConfigured) {
+            _lastInitError = 'Konfigurasi Firebase di .env belum lengkap.';
+            return false;
+          }
+          await Firebase.initializeApp(options: _envFirebaseOptions());
+        }
       }
       await _ensureGoogleSignInInitialized();
       return true;
-    } catch (_) {
+    } catch (e) {
+      _lastInitError = e.toString();
       _initFuture = null;
       return false;
     }
@@ -126,7 +147,8 @@ Future<FirebaseAuthUserInfo?> getCurrentUser() async {
 Future<FirebaseAuthUserInfo?> signInWithGoogle() async {
   final ok = await _ensureFirebaseInitialized();
   if (!ok) {
-    throw Exception('Layanan Firebase belum terkonfigurasi. Periksa file .env.');
+    final detail = _lastInitError != null ? ' ($_lastInitError)' : '';
+    throw Exception('Layanan Firebase belum terkonfigurasi. Periksa google-services.json / .env$detail');
   }
   if (!GoogleSignIn.instance.supportsAuthenticate()) {
     throw Exception('Masuk dengan Google tidak didukung di perangkat ini.');
@@ -155,15 +177,21 @@ Future<FirebaseAuthUserInfo?> signInWithGoogle() async {
     if (e.code == GoogleSignInExceptionCode.canceled) {
       throw Exception('Login Google dibatalkan.');
     }
+    final desc = e.description ?? '';
+    final lower = desc.toLowerCase();
     if (e.code == GoogleSignInExceptionCode.clientConfigurationError ||
-        (e.description ?? '').contains('10')) {
+        e.code == GoogleSignInExceptionCode.providerConfigurationError ||
+        desc.contains('10') ||
+        desc.contains('28444') ||
+        lower.contains('developer') ||
+        lower.contains('no credential available')) {
       throw Exception(
-        'Konfigurasi Google Sign-In Android belum lengkap (pastikan SHA-1 aplikasi terdaftar di Firebase Console).',
+        'Konfigurasi Google Sign-In Android belum lengkap (pastikan SHA-1 keystore terdaftar di Firebase Console dan unduh ulang google-services.json). Detail: ${e.code.name} - $desc',
       );
     }
-    throw Exception(e.description ?? 'Gagal masuk dengan Google.');
+    throw Exception(desc.isNotEmpty ? '$desc (${e.code.name})' : 'Gagal masuk dengan Google.');
   } on FirebaseAuthException catch (e) {
-    throw Exception(e.message ?? 'Gagal masuk ke Firebase.');
+    throw Exception(e.message ?? 'Gagal masuk ke Firebase (${e.code}).');
   }
 }
 
