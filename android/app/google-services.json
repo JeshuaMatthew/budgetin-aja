@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "995195703798-bfdgsi8u89fmop4cji78rame7bp8a9bv.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.budgetin_aja",
+            "certificate_hash": "de0db88d2c0682538a22106e44a8ecee8cc41fe4"
+          }
+        },
+        {
           "client_id": "995195703798-o3qe0g9b4gkh16tfernoed22u8h684k0.apps.googleusercontent.com",
           "client_type": 3
         }
