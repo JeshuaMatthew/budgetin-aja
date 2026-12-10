@@ -68,15 +68,30 @@ jobs:
           ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > android/app/ci-debug.keystore
             mkdir -p "$HOME/.android"
-            printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "$HOME/.android/debug.keystore"
-            keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android | grep -E "SHA1|SHA256" || true
+            cp android/app/ci-debug.keystore "$HOME/.android/debug.keystore"
+            keytool -list -v -keystore android/app/ci-debug.keystore -alias androiddebugkey -storepass android | grep -E "SHA1|SHA256"
           else
             echo "::warning::ANDROID_DEBUG_KEYSTORE_BASE64 secret is not set; Gradle will generate an ephemeral debug keystore whose SHA-1 may not match Firebase Google Sign-In."
           fi
 
       - name: Build release APK
         run: flutter build apk --release
+
+      - name: Verify APK signing certificate
+        env:
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          APKSIGNER="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)"
+          if [ -n "$APKSIGNER" ]; then
+            CERT_INFO="$("$APKSIGNER" verify --print-certs build/app/outputs/flutter-apk/app-release.apk)"
+            echo "$CERT_INFO"
+            if [ -n "$ANDROID_DEBUG_KEYSTORE_BASE64" ] && ! echo "$CERT_INFO" | grep -qi "de0db88d2c0682538a22106e44a8ecee8cc41fe4"; then
+              echo "::error::APK SHA-1 does not match expected Firebase SHA-1 (de0db88d2c0682538a22106e44a8ecee8cc41fe4)."
+              exit 1
+            fi
+          fi
 
       - name: Upload APK to GitHub Release
         uses: softprops/action-gh-release@v2
